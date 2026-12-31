@@ -585,7 +585,7 @@
 
       <div id="auth-signed-out-box" class="space-y-3">
         <p class="text-xs text-ink-secondary leading-relaxed">
-          이메일을 입력하면 로그인 링크를 보내드려요. 다른 기기에서도 같은 계정으로 일기를 불러올 수 있습니다.
+          이메일을 입력하면 인증번호(또는 로그인 링크)를 보내드려요. 다른 기기에서도 같은 계정으로 일기를 불러올 수 있습니다.
         </p>
         <input
           type="email"
@@ -594,15 +594,35 @@
           class="w-full p-2.5 rounded-xl bg-paper-bg border border-paper-border text-sm text-ink-primary"
         />
         <button type="button" onclick="sendMagicLink()" class="w-full py-2.5 rounded-full bg-ink-primary text-paper-bg text-xs font-medium hover:bg-[#3F3A36] transition-colors">
-          로그인 링크 보내기
+          인증메일 보내기
         </button>
+
+        <!-- 메일로 받은 6자리 코드 직접 입력 -->
+        <div id="auth-otp-box" class="pt-3 border-t border-paper-border/70 space-y-2">
+          <p class="text-[11px] text-ink-secondary">
+            메일에 적힌 <strong>6자리 인증번호</strong>를 입력하면 링크를 누르지 않아도 바로 로그인됩니다.
+          </p>
+          <div class="flex gap-2">
+            <input
+              type="text"
+              id="auth-otp-input"
+              inputmode="numeric"
+              maxlength="8"
+              placeholder="6자리 숫자 입력"
+              class="flex-1 p-2.5 rounded-xl bg-paper-bg border border-paper-border text-sm text-ink-primary tracking-widest text-center"
+            />
+            <button type="button" onclick="verifyEmailOtp()" class="px-4 py-2.5 rounded-xl bg-accent-sage text-white text-xs font-medium hover:opacity-90 transition-opacity shrink-0">
+              확인
+            </button>
+          </div>
+        </div>
       </div>
 
       <div id="auth-signed-in-box" class="hidden space-y-3">
         <p class="text-xs text-ink-secondary">현재 로그인된 계정</p>
         <div id="auth-user-email" class="p-3 rounded-xl bg-paper-bg border border-paper-border text-xs font-medium text-ink-primary break-all"></div>
         <div class="flex gap-2">
-          <button type="button" onclick="pullEntriesFromSupabase()" class="flex-1 py-2 rounded-full bg-paper-subtle border border-paper-border text-xs font-medium text-ink-primary">
+          <button type="button" onclick="pullEntriesFromSupabase(true)" class="flex-1 py-2 rounded-full bg-paper-subtle border border-paper-border text-xs font-medium text-ink-primary">
             지금 동기화
           </button>
           <button type="button" onclick="signOutSupabase()" class="flex-1 py-2 rounded-full bg-ink-primary text-paper-bg text-xs font-medium">
@@ -723,26 +743,51 @@
       }
     }
 
-    function initSupabaseClient() {
+    async function initSupabaseClient() {
       try {
         if (!window.supabase || !SUPABASE_CONFIG.url || !SUPABASE_CONFIG.anonKey) {
           updateAuthUI();
           return;
         }
-        supabaseClient = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
-        supabaseClient.auth.getSession().then(({ data, error }) => {
-          if (error) {
-            console.warn('세션 확인 실패:', error.message);
+        supabaseClient = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey, {
+          auth: {
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: true
           }
-          supabaseUser = data?.session?.user || null;
-          updateAuthUI();
-          if (supabaseUser) {
-            pullEntriesFromSupabase();
-          }
-        }).catch(err => {
-          console.warn('Supabase 연결 확인 실패:', err);
-          updateAuthUI();
         });
+
+        // URL에 ?code=... 또는 ?error_description=... 가 붙어 돌아온 경우 명시적으로 처리
+        const urlObj = new URL(window.location.href);
+        const authCode = urlObj.searchParams.get('code');
+        const urlError = urlObj.searchParams.get('error_description') || urlObj.searchParams.get('error');
+
+        if (urlError) {
+          showToast(`로그인 링크 오류: ${decodeURIComponent(urlError)}`);
+          window.history.replaceState({}, document.title, urlObj.pathname);
+        } else if (authCode) {
+          const { data: exchangeData, error: exchangeErr } = await supabaseClient.auth.exchangeCodeForSession(authCode);
+          window.history.replaceState({}, document.title, urlObj.pathname);
+          if (exchangeErr) {
+            showToast('다른 브라우저에서 열렸어요. 아래 6자리 인증번호로 로그인해 주세요.');
+          } else if (exchangeData?.session?.user) {
+            supabaseUser = exchangeData.session.user;
+            updateAuthUI();
+            await pullEntriesFromSupabase(true);
+            return;
+          }
+        }
+
+        const { data, error } = await supabaseClient.auth.getSession();
+        if (error) {
+          console.warn('세션 확인 실패:', error.message);
+        }
+        supabaseUser = data?.session?.user || null;
+        updateAuthUI();
+        if (supabaseUser) {
+          pullEntriesFromSupabase();
+        }
+
         supabaseClient.auth.onAuthStateChange((_event, session) => {
           supabaseUser = session?.user || null;
           updateAuthUI();
@@ -763,12 +808,22 @@
       const emailEl = document.getElementById('auth-user-email');
 
       if (supabaseUser) {
-        if (btn) btn.textContent = '동기화됨';
+        const email = supabaseUser.email || '';
+        const shortName = email.includes('@') ? email.split('@')[0] : '동기화됨';
+        if (btn) {
+          btn.textContent = shortName;
+          btn.classList.add('bg-[#111111]', 'text-white', 'border-[#111111]');
+          btn.classList.remove('text-[#444444]', 'border-[#E2DDD3]');
+        }
         if (outBox) outBox.classList.add('hidden');
         if (inBox) inBox.classList.remove('hidden');
-        if (emailEl) emailEl.textContent = supabaseUser.email || supabaseUser.id;
+        if (emailEl) emailEl.textContent = email || supabaseUser.id;
       } else {
-        if (btn) btn.textContent = '로그인';
+        if (btn) {
+          btn.textContent = '로그인';
+          btn.classList.remove('bg-[#111111]', 'text-white', 'border-[#111111]');
+          btn.classList.add('text-[#444444]', 'border-[#E2DDD3]');
+        }
         if (outBox) outBox.classList.remove('hidden');
         if (inBox) inBox.classList.add('hidden');
       }
@@ -799,14 +854,16 @@
         return;
       }
       try {
-        const href = window.location.href || '';
-        const isHttp = /^https?:\/\//i.test(href);
-        const options = isHttp ? { emailRedirectTo: href } : undefined;
+        const redirectUrl = `${window.location.origin}${window.location.pathname}`;
+        const isHttp = /^https?:\/\//i.test(redirectUrl);
+        const options = isHttp ? { emailRedirectTo: redirectUrl } : undefined;
         const { error } = await supabaseClient.auth.signInWithOtp(
           options ? { email, options } : { email }
         );
         if (error) throw error;
-        showToast('메일함에서 로그인 링크를 눌러 주세요.');
+        showToast('메일이 발송됐어요! 링크를 누르거나 메일 속 6자리 숫자를 입력하세요.');
+        const otpInput = document.getElementById('auth-otp-input');
+        if (otpInput) otpInput.focus();
       } catch (err) {
         console.error('로그인 링크 발송 실패:', err);
         const msg = err?.message || '링크 발송에 실패했습니다.';
@@ -819,6 +876,38 @@
         } else {
           showToast(`발송 실패: ${msg}`);
         }
+      }
+    }
+
+    async function verifyEmailOtp() {
+      if (!supabaseClient) return;
+      const email = (document.getElementById('auth-email-input')?.value || '').trim();
+      const token = (document.getElementById('auth-otp-input')?.value || '').trim().replace(/\s+/g, '');
+      if (!email) {
+        showToast('위 칸에 이메일 주소를 먼저 입력해 주세요.');
+        return;
+      }
+      if (!token || token.length < 6) {
+        showToast('메일로 받은 6자리 인증번호를 입력해 주세요.');
+        return;
+      }
+      try {
+        const { data, error } = await supabaseClient.auth.verifyOtp({
+          email,
+          token,
+          type: 'email'
+        });
+        if (error) throw error;
+        supabaseUser = data?.session?.user || data?.user || null;
+        updateAuthUI();
+        closeAuthModal();
+        showToast('로그인되었습니다! 일기를 동기화합니다.');
+        if (supabaseUser) {
+          await pullEntriesFromSupabase(true);
+        }
+      } catch (err) {
+        console.error('OTP 인증 실패:', err);
+        showToast(`인증번호가 올바르지 않거나 만료되었습니다. (${err?.message || ''})`);
       }
     }
 
