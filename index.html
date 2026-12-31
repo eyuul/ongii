@@ -607,6 +607,9 @@
             회원가입
           </button>
         </div>
+        <button type="button" onclick="sendPasswordReset()" class="w-full py-1.5 text-[11px] text-ink-muted hover:text-ink-primary underline underline-offset-2 transition-colors">
+          비밀번호 찾기 (재설정 메일)
+        </button>
       </div>
 
       <div id="auth-signed-in-box" class="hidden space-y-3">
@@ -918,6 +921,26 @@
       }
     }
 
+    async function sendPasswordReset() {
+      if (!supabaseClient) return;
+      const email = (document.getElementById('auth-email-input')?.value || '').trim();
+      if (!email) {
+        showToast('위 칸에 이메일 주소를 먼저 입력해 주세요.');
+        return;
+      }
+      try {
+        const redirectUrl = `${window.location.origin}${window.location.pathname}`;
+        const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+          redirectTo: redirectUrl
+        });
+        if (error) throw error;
+        showToast('비밀번호 재설정 메일을 보냈어요. 메일함을 확인해 주세요.');
+      } catch (err) {
+        console.error('비밀번호 재설정 실패:', err);
+        showToast(`재설정 메일 실패: ${err?.message || '오류'}`);
+      }
+    }
+
     async function verifyEmailOtp() {
       if (!supabaseClient) return;
       const email = (document.getElementById('auth-email-input')?.value || '').trim();
@@ -989,7 +1012,7 @@
         }
       } catch (err) {
         console.error('Supabase 불러오기 실패:', err);
-        if (manual) showToast(`동기화 실패: ${err?.message || '오류'}`);
+        if (manual) showToast(`동기화 실패 [${err?.code || 'ERR'}]: ${err?.message || '오류'}`);
       }
     }
 
@@ -1011,7 +1034,7 @@
         return true;
       } catch (err) {
         console.error('Supabase 저장 실패:', err);
-        showToast(`클라우드 동기화 실패: ${err?.message || '권한/네트워크 확인'}`);
+        showToast(`클라우드 동기화 실패 [${err?.code || 'ERR'}]: ${err?.message || '권한/네트워크 확인'}`);
         return false;
       }
     }
