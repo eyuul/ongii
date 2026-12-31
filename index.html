@@ -835,7 +835,7 @@
       }
     }
 
-    async function pullEntriesFromSupabase() {
+    async function pullEntriesFromSupabase(manual = false) {
       if (!supabaseClient || !supabaseUser) return;
       try {
         const { data, error } = await supabaseClient
@@ -843,7 +843,7 @@
           .select('id, year, month_day, mood, content, drawing_url, image_url')
           .eq('user_id', supabaseUser.id);
         if (error) throw error;
-        if (Array.isArray(data) && data.length > 0) {
+        if (Array.isArray(data)) {
           state.entries = data.map(row => ({
             id: row.id,
             year: row.year,
@@ -856,14 +856,17 @@
           saveToStorage();
           if (state.activeTab === 'calendar') renderAnnualCalendar();
           else if (state.activeTab === 'today') renderTodayView();
+          else if (state.activeTab === 'archive') renderArchive();
+          if (manual) showToast(`클라우드에서 ${data.length}개의 기록을 불러왔어요.`);
         }
       } catch (err) {
         console.error('Supabase 불러오기 실패:', err);
+        if (manual) showToast(`동기화 실패: ${err?.message || '오류'}`);
       }
     }
 
     async function syncEntryToSupabase(entry) {
-      if (!supabaseClient || !supabaseUser || !entry) return;
+      if (!supabaseClient || !supabaseUser || !entry) return false;
       try {
         const { error } = await supabaseClient
           .from('entries')
@@ -877,8 +880,11 @@
             image_url: entry.image || null
           }, { onConflict: 'user_id,year,month_day' });
         if (error) throw error;
+        return true;
       } catch (err) {
         console.error('Supabase 저장 실패:', err);
+        showToast(`클라우드 동기화 실패: ${err?.message || '권한/네트워크 확인'}`);
+        return false;
       }
     }
 
@@ -1059,6 +1065,18 @@
       const md = formatMonthDay(state.month, state.day);
       const now = new Date();
       const isActualToday = (state.month === (now.getMonth() + 1)) && (state.day === now.getDate());
+
+      const weekdayEl = document.getElementById('header-weekday');
+      if (weekdayEl) weekdayEl.textContent = getKoreanWeekday(state.year, state.month, state.day);
+      const mdHeadingEl = document.getElementById('selected-month-day');
+      if (mdHeadingEl) mdHeadingEl.textContent = `${state.month}월 ${state.day}일`;
+      const yearLabelEl = document.getElementById('current-year-label');
+      if (yearLabelEl) yearLabelEl.textContent = `${state.year}년`;
+      const todayJumpEl = document.getElementById('today-jump-wrapper');
+      if (todayJumpEl) {
+        if (isActualToday && state.year === CURRENT_YEAR) todayJumpEl.classList.add('hidden');
+        else todayJumpEl.classList.remove('hidden');
+      }
 
       // 자세히 보기 드로어
       const legendDrawer = document.getElementById('calendar-legend-drawer');
@@ -1565,45 +1583,54 @@
       document.getElementById('current-image-preview-wrapper').classList.add('hidden');
     }
 
-    function saveCurrentEntry() {
+    async function saveCurrentEntry() {
       const content = document.getElementById('current-entry-content').value.trim();
       const md = formatMonthDay(state.month, state.day);
       const drawingData = getCanvasDataUrl('main');
+      const targetYear = state.year || CURRENT_YEAR;
 
       if (!content && !state.currentImage && !drawingData) {
         showToast('기록할 글이나 그림을 남겨주세요.');
         return;
       }
 
-      const existingIdx = state.entries.findIndex(item => item.year === CURRENT_YEAR && item.month_day === md);
+      const existingIdx = state.entries.findIndex(item => item.year === targetYear && item.month_day === md);
+      let savedEntry;
 
       if (existingIdx > -1) {
         state.entries[existingIdx].content = content;
         state.entries[existingIdx].mood = state.selectedMood;
         state.entries[existingIdx].image = state.currentImage;
         state.entries[existingIdx].drawing = drawingData;
+        savedEntry = state.entries[existingIdx];
       } else {
-        state.entries.push({
-          id: `entry-${CURRENT_YEAR}-${md}-${Date.now()}`,
-          year: CURRENT_YEAR,
+        savedEntry = {
+          id: `entry-${targetYear}-${md}-${Date.now()}`,
+          year: targetYear,
           month_day: md,
           content: content,
           mood: state.selectedMood,
           image: state.currentImage,
           drawing: drawingData
-        });
+        };
+        state.entries.push(savedEntry);
       }
 
       saveToStorage();
-      if (existingIdx > -1) {
-        syncEntryToSupabase(state.entries[existingIdx]);
-      }
       renderTodayView();
 
+      let synced = false;
+      if (supabaseUser) {
+        synced = await syncEntryToSupabase(savedEntry);
+      }
+
       const statusEl = document.getElementById('save-status-text');
+      statusEl.textContent = synced ? '클라우드 동기화 완료' : '이 기기에 저장됨';
       statusEl.classList.remove('opacity-0');
       setTimeout(() => statusEl.classList.add('opacity-0'), 2200);
-      showToast(`${state.month}월 ${state.day}일의 온기가 기록되었습니다.`);
+      showToast(synced
+        ? `${state.month}월 ${state.day}일의 온기가 클라우드에 저장되었습니다.`
+        : `${state.month}월 ${state.day}일의 온기가 기록되었습니다.`);
     }
 
     /* ==========================================================================
@@ -1679,7 +1706,7 @@
       document.getElementById('past-modal').classList.add('hidden');
     }
 
-    function savePastEntry() {
+    async function savePastEntry() {
       const year = parseInt(document.getElementById('past-year-input').value, 10);
       const mood = document.getElementById('past-mood-select').value;
       const content = document.getElementById('past-content-input').value.trim();
@@ -1696,12 +1723,14 @@
       }
 
       const existingIdx = state.entries.findIndex(e => e.year === year && e.month_day === md);
+      let savedEntry;
       if (existingIdx > -1) {
         state.entries[existingIdx].content = content;
         state.entries[existingIdx].mood = mood;
         state.entries[existingIdx].drawing = pastDrawingData;
+        savedEntry = state.entries[existingIdx];
       } else {
-        state.entries.push({
+        savedEntry = {
           id: `entry-${year}-${md}-${Date.now()}`,
           year,
           month_day: md,
@@ -1709,10 +1738,14 @@
           mood,
           image: '',
           drawing: pastDrawingData
-        });
+        };
+        state.entries.push(savedEntry);
       }
 
       saveToStorage();
+      if (supabaseUser) {
+        await syncEntryToSupabase(savedEntry);
+      }
       closePastModal();
       renderTodayView();
       showToast(`${year}년 ${state.month}월 ${state.day}일 기록이 저장되었습니다.`);
