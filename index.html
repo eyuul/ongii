@@ -585,7 +585,7 @@
 
       <div id="auth-signed-out-box" class="space-y-3">
         <p class="text-xs text-ink-secondary leading-relaxed">
-          이메일을 입력하면 인증번호(또는 로그인 링크)를 보내드려요. 다른 기기에서도 같은 계정으로 일기를 불러올 수 있습니다.
+          이메일과 비밀번호로 바로 로그인하거나 새 계정을 만들 수 있습니다.
         </p>
         <input
           type="email"
@@ -593,28 +593,19 @@
           placeholder="name@example.com"
           class="w-full p-2.5 rounded-xl bg-paper-bg border border-paper-border text-sm text-ink-primary"
         />
-        <button type="button" onclick="sendMagicLink()" class="w-full py-2.5 rounded-full bg-ink-primary text-paper-bg text-xs font-medium hover:bg-[#3F3A36] transition-colors">
-          인증메일 보내기
-        </button>
-
-        <!-- 메일로 받은 6자리 코드 직접 입력 -->
-        <div id="auth-otp-box" class="pt-3 border-t border-paper-border/70 space-y-2">
-          <p class="text-[11px] text-ink-secondary">
-            메일에 적힌 <strong>6자리 인증번호</strong>를 입력하면 링크를 누르지 않아도 바로 로그인됩니다.
-          </p>
-          <div class="flex gap-2">
-            <input
-              type="text"
-              id="auth-otp-input"
-              inputmode="numeric"
-              maxlength="8"
-              placeholder="6자리 숫자 입력"
-              class="flex-1 p-2.5 rounded-xl bg-paper-bg border border-paper-border text-sm text-ink-primary tracking-widest text-center"
-            />
-            <button type="button" onclick="verifyEmailOtp()" class="px-4 py-2.5 rounded-xl bg-accent-sage text-white text-xs font-medium hover:opacity-90 transition-opacity shrink-0">
-              확인
-            </button>
-          </div>
+        <input
+          type="password"
+          id="auth-password-input"
+          placeholder="비밀번호 (6자 이상)"
+          class="w-full p-2.5 rounded-xl bg-paper-bg border border-paper-border text-sm text-ink-primary"
+        />
+        <div class="flex gap-2">
+          <button type="button" onclick="signInWithPassword()" class="flex-1 py-2.5 rounded-full bg-ink-primary text-paper-bg text-xs font-medium hover:bg-[#3F3A36] transition-colors">
+            로그인
+          </button>
+          <button type="button" onclick="signUpWithPassword()" class="flex-1 py-2.5 rounded-full bg-paper-subtle border border-paper-border text-ink-primary text-xs font-medium hover:bg-paper-border/60 transition-colors">
+            회원가입
+          </button>
         </div>
       </div>
 
@@ -876,6 +867,54 @@
         } else {
           showToast(`발송 실패: ${msg}`);
         }
+      }
+    }
+
+    async function signInWithPassword() {
+      if (!supabaseClient) return;
+      const email = (document.getElementById('auth-email-input')?.value || '').trim();
+      const password = document.getElementById('auth-password-input')?.value || '';
+      if (!email || !password) {
+        showToast('이메일과 비밀번호를 모두 입력해 주세요.');
+        return;
+      }
+      try {
+        const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        supabaseUser = data?.session?.user || data?.user || null;
+        updateAuthUI();
+        closeAuthModal();
+        showToast('로그인되었습니다!');
+        await pullEntriesFromSupabase(true);
+      } catch (err) {
+        console.error('비밀번호 로그인 실패:', err);
+        showToast(`로그인 실패: ${err?.message || '이메일/비밀번호 확인'}`);
+      }
+    }
+
+    async function signUpWithPassword() {
+      if (!supabaseClient) return;
+      const email = (document.getElementById('auth-email-input')?.value || '').trim();
+      const password = document.getElementById('auth-password-input')?.value || '';
+      if (!email || password.length < 6) {
+        showToast('이메일과 6자 이상 비밀번호를 입력해 주세요.');
+        return;
+      }
+      try {
+        const { data, error } = await supabaseClient.auth.signUp({ email, password });
+        if (error) throw error;
+        if (data?.session?.user) {
+          supabaseUser = data.session.user;
+          updateAuthUI();
+          closeAuthModal();
+          showToast('계정이 생성되고 로그인되었습니다!');
+          await pullEntriesFromSupabase(true);
+        } else {
+          showToast('가입 완료! Supabase에서 Confirm email을 끄면 바로 로그인됩니다.');
+        }
+      } catch (err) {
+        console.error('회원가입 실패:', err);
+        showToast(`회원가입 실패: ${err?.message || '오류'}`);
       }
     }
 
