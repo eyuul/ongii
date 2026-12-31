@@ -1,0 +1,1955 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>온기 (Ongi) — 시간의 겹을 쌓는 일기장</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Supabase JS v2 CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Google Fonts: Noto Serif KR & Noto Sans KR -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600&family=Noto+Serif+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            paper: {
+              bg: '#F8F6F1',       /* 따뜻한 미색 종이 배경 */
+              card: '#FFFDF9',     /* 깨끗한 한지 카드 */
+              subtle: '#F1EDE4',   /* 은은한 베이지 톤 */
+              border: '#EAE4D8',   /* 얇은 종이 경계선 */
+            },
+            ink: {
+              primary: '#2C2925',  /* 짙은 먹색 텍스트 */
+              secondary: '#7A7267',/* 차분한 회갈색 */
+              muted: '#A39B90',    /* 연한 보조 텍스트 */
+            },
+            accent: {
+              sage: '#6B8E78',     /* 차분한 세이지 그린 */
+              terracotta: '#C86D51',/* 따뜻한 테라코타 */
+              gold: '#B89B6A',     /* 은은한 골드 */
+            }
+          },
+          fontFamily: {
+            serif: ['"Noto Serif KR"', 'Georgia', 'serif'],
+            sans: ['"Noto Sans KR"', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+          boxShadow: {
+            'paper': '0 4px 20px -2px rgba(44, 41, 37, 0.04), 0 1px 3px 0 rgba(44, 41, 37, 0.02)',
+            'paper-hover': '0 10px 25px -5px rgba(44, 41, 37, 0.07), 0 4px 10px -2px rgba(44, 41, 37, 0.03)',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #FFFFFF;
+      color: #111111;
+      font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-serif-kr {
+      font-family: 'Noto Serif KR', serif;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in {
+      animation: fadeIn 0.3s ease-out forwards;
+    }
+    textarea:focus, input:focus, select:focus {
+      outline: none;
+    }
+    .drawing-canvas {
+      touch-action: none;
+      cursor: crosshair;
+    }
+    .year-cal-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px 12px;
+    }
+    @media (min-width: 640px) {
+      .year-cal-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 24px 20px;
+      }
+    }
+    .month-days-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      row-gap: 1px;
+      column-gap: 0;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-white text-[#111111] selection:bg-[#111111] selection:text-white">
+
+  <!-- 초미니 상단 바 (레퍼런스 여백 유지 + 오늘의 온기 추가/연도 전환) -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-xs">
+    <div class="max-w-3xl mx-auto px-3 sm:px-6 h-11 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-1">
+        <button type="button" onclick="changeCalendarYear(-1)" aria-label="이전 연도" class="w-6 h-6 rounded-full text-xs text-[#666666] hover:text-[#111111] hover:bg-[#F3F3F3] transition-colors">‹</button>
+        <button type="button" onclick="switchTab('calendar')" class="text-[11px] font-medium text-[#444444] px-1.5 py-0.5 rounded hover:bg-[#F3F3F3] transition-colors">온기</button>
+        <button type="button" onclick="changeCalendarYear(1)" aria-label="다음 연도" class="w-6 h-6 rounded-full text-xs text-[#666666] hover:text-[#111111] hover:bg-[#F3F3F3] transition-colors">›</button>
+      </div>
+
+      <div class="flex items-center gap-1">
+        <button type="button" onclick="openTodayOngiEntry()" class="px-2.5 py-1 rounded-full bg-[#111111] text-white text-[11px] font-medium hover:bg-[#333333] transition-colors">
+          오늘의 온기 추가
+        </button>
+        <button type="button" id="tab-archive" onclick="switchTab('archive')" class="px-2 py-1 rounded-full text-[11px] text-[#666666] hover:text-[#111111] hover:bg-[#F3F3F3] transition-colors">
+          모아보기
+        </button>
+        <button type="button" id="tab-backup" onclick="switchTab('backup')" class="px-2 py-1 rounded-full text-[11px] text-[#666666] hover:text-[#111111] hover:bg-[#F3F3F3] transition-colors">
+          백업
+        </button>
+        <button type="button" id="auth-status-btn" onclick="openAuthModal()" class="px-2.5 py-1 rounded-full border border-[#E2DDD3] text-[11px] text-[#444444] hover:text-[#111111] hover:bg-[#F3F3F3] transition-colors">
+          로그인
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 메인 컨테이너 -->
+  <main class="flex-1 max-w-3xl w-full mx-auto px-3 sm:px-6 pt-1 pb-6">
+
+    <!-- ========================================== -->
+    <!-- VIEW 0: 레퍼런스 스타일 1년 전체 달력 뷰     -->
+    <!-- ========================================== -->
+    <section id="view-calendar" class="space-y-3 animate-fade-in">
+      <!-- 중앙 굵은 연도 타이틀 -->
+      <div class="text-center pt-0.5 pb-1">
+        <h1 id="calendar-main-heading" class="text-[28px] sm:text-[36px] font-bold tracking-[-0.03em] text-[#111111] leading-none">
+          2026년
+        </h1>
+      </div>
+
+      <!-- 3x4 초미니 12개월 달력 (모바일 한 화면 타겟) -->
+      <div id="annual-calendar-grid" class="year-cal-grid">
+        <!-- JS로 1~12월 렌더링 -->
+      </div>
+
+      <!-- 하단 초미니 색채 범례 + 자세히 보기 -->
+      <div class="pt-3 mt-2 border-t border-[#EFEFEF] space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 overflow-x-auto py-0.5" id="calendar-legend-dots">
+            <!-- JS 렌더링 -->
+          </div>
+          <div class="flex items-center gap-2 shrink-0 text-[10px] text-[#777777]">
+            <span id="cal-stat-days">0일</span>
+            <button type="button" onclick="toggleCalendarLegendGuide()" class="underline underline-offset-2 hover:text-[#111111]">
+              <span id="calendar-legend-toggle-text">자세히 보기</span>
+            </button>
+            <button type="button" onclick="openPastModal()" class="underline underline-offset-2 hover:text-[#111111]">
+              +과거
+            </button>
+          </div>
+        </div>
+
+        <div id="calendar-legend-drawer" class="hidden pt-2 grid grid-cols-2 sm:grid-cols-3 gap-1.5 animate-fade-in">
+          <!-- JS 렌더링 -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- VIEW 1: 일기 상세 & 다년 타임라인 뷰         -->
+    <!-- ========================================== -->
+    <section id="view-today" class="hidden max-w-2xl mx-auto space-y-8 animate-fade-in">
+
+      <!-- 달력으로 돌아가기 바 -->
+      <div class="flex items-center justify-between">
+        <button type="button" onclick="switchTab('calendar')" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FFFDF9] border border-[#E8E0D5] text-xs sm:text-sm font-medium text-[#2F2A26] hover:bg-[#F1EDE4] transition-colors shadow-2xs">
+          <span id="back-to-calendar-label">← 2026년도 온기로</span>
+        </button>
+
+        <button type="button" onclick="openPastModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFFDF9] border border-[#E8E0D5] text-xs text-[#6F665B] hover:text-[#2F2A26] transition-colors">
+          <span>+ 과거 연도 기록 추가</span>
+        </button>
+      </div>
+
+      <!-- 날짜 컨트롤 헤더 (월/일 중심) -->
+      <div class="flex flex-col items-center text-center space-y-3 pb-1">
+        <div class="inline-flex items-center gap-2 text-xs text-ink-muted tracking-widest uppercase">
+          <span id="header-weekday">목요일</span>
+          <span>•</span>
+          <span id="header-record-count">총 0개의 시간의 겹</span>
+        </div>
+
+        <div class="flex items-center justify-center gap-3 sm:gap-5">
+          <button type="button" onclick="changeDay(-1)" aria-label="이전 날짜" class="p-2.5 rounded-full hover:bg-paper-subtle text-ink-secondary hover:text-ink-primary transition-colors">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          </button>
+
+          <button type="button" onclick="openDateModal()" class="group flex items-center gap-2 px-4 py-1.5 rounded-2xl hover:bg-paper-subtle/80 transition-colors" title="월/일 선택하기">
+            <h1 id="selected-month-day" class="font-serif-kr text-3xl sm:text-4xl font-semibold text-ink-primary tracking-tight">
+              12월 31일
+            </h1>
+            <svg class="w-4 h-4 text-ink-muted group-hover:text-ink-primary transition-colors mt-1" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+          </button>
+
+          <button type="button" onclick="changeDay(1)" aria-label="다음 날짜" class="p-2.5 rounded-full hover:bg-paper-subtle text-ink-secondary hover:text-ink-primary transition-colors">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+
+        <div id="today-jump-wrapper" class="hidden">
+          <button type="button" onclick="jumpToToday()" class="text-xs px-3.5 py-1 rounded-full bg-paper-card border border-paper-border text-ink-secondary hover:text-ink-primary transition-colors shadow-2xs">
+            오늘 날짜로 돌아가기
+          </button>
+        </div>
+      </div>
+
+      <!-- 올해의 기록 작성 및 보기 카드 -->
+      <article class="bg-paper-card rounded-3xl border border-paper-border shadow-paper p-6 sm:p-8 transition-all">
+        <div class="flex items-center justify-between mb-5">
+          <div class="flex items-center gap-2.5">
+            <span class="font-serif-kr text-lg sm:text-xl font-semibold text-ink-primary" id="current-year-label">2026년</span>
+            <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-paper-subtle text-accent-terracotta font-medium">올해의 페이지</span>
+          </div>
+
+          <button type="button" onclick="togglePrompt()" class="text-xs text-ink-muted hover:text-ink-secondary transition-colors">
+            <span id="prompt-toggle-text">질문 숨기기</span>
+          </button>
+        </div>
+
+        <!-- 오늘의 사유 질문 가이드 (선택형) -->
+        <div id="daily-prompt-box" class="mb-5 p-3.5 rounded-2xl bg-paper-bg border border-paper-border/80 flex items-center justify-between gap-3">
+          <p id="daily-prompt-text" class="font-serif-kr text-xs sm:text-sm text-ink-secondary leading-relaxed">
+            "오늘 하루 중 마음에 가장 오래 머문 순간은 언제인가요?"
+          </p>
+          <button type="button" onclick="shufflePrompt()" title="다른 질문 보기" class="shrink-0 p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-paper-subtle transition-colors">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          </button>
+        </div>
+
+        <!-- 오늘 마음의 결 (오직 색채 조약돌로만 표현 + 자세히 보기 가이드) -->
+        <div class="mb-6">
+          <div class="flex items-center justify-between mb-2.5">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-medium text-ink-secondary">오늘 마음의 결</span>
+              <span id="selected-mood-dot" class="w-2.5 h-2.5 rounded-full transition-colors duration-300 border border-black/10" style="background-color: #8CA189;"></span>
+            </div>
+            <button type="button" onclick="toggleMoodGuide()" id="mood-guide-btn" class="inline-flex items-center gap-1 text-xs text-ink-secondary hover:text-ink-primary transition-colors px-2.5 py-1 rounded-full hover:bg-paper-subtle">
+              <span id="mood-guide-btn-text">자세히 보기 ▾</span>
+            </button>
+          </div>
+
+          <!-- 12가지 순수 파스텔/뮤트 색채 조약돌 팔레트 (이모지/글자 없음) -->
+          <div class="flex flex-wrap items-center gap-2.5 sm:gap-3 py-1" id="mood-selector">
+            <!-- JS로 렌더링 -->
+          </div>
+
+          <!-- 자세히 보기 클릭 시 펼쳐지는 색상별 시적 감정 안내 카드 -->
+          <div id="mood-guide-drawer" class="hidden mt-3.5 p-4 rounded-2xl bg-paper-bg border border-paper-border space-y-2.5 animate-fade-in">
+            <div class="flex items-center justify-between pb-2 border-b border-paper-border/70">
+              <span class="font-serif-kr text-xs font-semibold text-ink-primary">마음의 색채 안내</span>
+              <span class="text-[11px] text-ink-muted">원하는 색상을 누르면 바로 선택됩니다</span>
+            </div>
+            <div id="mood-guide-list" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-0.5">
+              <!-- JS로 렌더링 -->
+            </div>
+          </div>
+        </div>
+
+        <!-- 일기 본문 입력창 -->
+        <div class="relative">
+          <textarea 
+            id="current-entry-content" 
+            rows="5" 
+            placeholder="오늘의 온도, 스쳐간 생각, 혹은 소소한 일상을 천천히 적어보세요..." 
+            class="w-full resize-none bg-transparent text-ink-primary placeholder:text-ink-muted/70 text-[15px] sm:text-base leading-[1.85] font-normal"
+          ></textarea>
+        </div>
+
+        <!-- 필압 감응형 손그림 메모 패드 영역 (토글형) -->
+        <div id="drawing-pad-wrapper" class="hidden mt-4 p-3.5 sm:p-4 rounded-2xl bg-paper-bg border border-paper-border space-y-3 animate-fade-in">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-paper-border/70">
+            <!-- 6가지 감성 펜 색상 팔레트 -->
+            <div class="flex items-center gap-2" id="pen-color-palette">
+              <!-- JS로 렌더링 -->
+            </div>
+
+            <!-- 펜 굵기 및 도구 (지우개 / 실행취소 / 전체지우기) -->
+            <div class="flex items-center gap-1">
+              <button type="button" onclick="setPenSize(2)" data-size="2" class="pen-size-btn px-2 py-1 rounded-lg text-[11px] border border-paper-border bg-paper-card text-ink-primary">가늘게</button>
+              <button type="button" onclick="setPenSize(4)" data-size="4" class="pen-size-btn px-2 py-1 rounded-lg text-[11px] border border-transparent text-ink-secondary hover:bg-paper-subtle">보통</button>
+              <button type="button" onclick="setPenSize(7)" data-size="7" class="pen-size-btn px-2 py-1 rounded-lg text-[11px] border border-transparent text-ink-secondary hover:bg-paper-subtle">굵게</button>
+
+              <span class="w-[1px] h-3.5 bg-paper-border mx-1"></span>
+
+              <button type="button" onclick="toggleEraser()" id="eraser-btn" title="지우개" class="p-1.5 rounded-lg text-ink-secondary hover:bg-paper-subtle transition-colors">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 20H8.5l-4.29-4.29a1 1 0 010-1.42l10-10a1 1 0 011.42 0l5 5a1 1 0 010 1.42L13 18.41M19 20h2"/></svg>
+              </button>
+              <button type="button" onclick="undoCanvas('main')" title="실행 취소" class="p-1.5 rounded-lg text-ink-secondary hover:bg-paper-subtle transition-colors">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>
+              </button>
+              <button type="button" onclick="clearCanvas('main')" title="전체 지우기" class="p-1.5 rounded-lg text-ink-secondary hover:text-accent-terracotta hover:bg-paper-subtle transition-colors">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- 캔버스 본체 -->
+          <div id="main-canvas-container" class="relative w-full h-56 sm:h-64 bg-[#FFFEFC] rounded-xl border border-paper-border overflow-hidden shadow-inner">
+            <canvas id="main-drawing-canvas" class="drawing-canvas w-full h-full block"></canvas>
+            <div class="pointer-events-none absolute top-2.5 left-3 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-paper-bg/90 border border-paper-border/70">
+              <span id="pressure-mode-dot" class="w-1.5 h-1.5 rounded-full bg-accent-sage"></span>
+              <span id="pressure-mode-label" class="text-[10px] text-ink-secondary">필압 · 속도 반응 펜</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 첨부 이미지 미리보기 -->
+        <div id="current-image-preview-wrapper" class="hidden mt-4 relative group rounded-2xl overflow-hidden border border-paper-border max-h-72">
+          <img id="current-image-preview" src="" alt="첨부 사진" class="w-full h-full object-cover max-h-72" />
+          <button type="button" onclick="removeCurrentImage()" class="absolute top-3 right-3 bg-ink-primary/75 text-white text-xs px-3 py-1.5 rounded-full backdrop-blur-xs hover:bg-ink-primary transition-colors">
+            사진 지우기
+          </button>
+        </div>
+
+        <!-- 하단 액션 바 -->
+        <div class="mt-5 pt-4 border-t border-paper-border/70 flex items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <button type="button" onclick="toggleDrawingPad()" id="drawing-toggle-btn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-ink-secondary hover:bg-paper-subtle transition-colors">
+              <svg class="w-4 h-4 text-accent-terracotta" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+              <span id="drawing-toggle-text">그림 메모 열기</span>
+            </button>
+            <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-ink-secondary hover:bg-paper-subtle transition-colors">
+              <svg class="w-4 h-4 text-ink-muted" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+              <span>사진 한 장</span>
+              <input type="file" id="current-image-input" accept="image/*" class="hidden" onchange="handleImageUpload(event)" />
+            </label>
+            <span id="save-status-text" class="text-xs text-accent-sage opacity-0 transition-opacity duration-300">
+              저장되었습니다
+            </span>
+          </div>
+
+          <button type="button" onclick="saveCurrentEntry()" class="shrink-0 px-5 py-2.5 rounded-full bg-ink-primary text-paper-bg text-xs sm:text-sm font-medium hover:bg-[#3F3A36] active:scale-[0.98] transition-all shadow-sm">
+            기록 남기기
+          </button>
+        </div>
+      </article>
+
+      <!-- 구분선 및 과거 연도 추가 버튼 -->
+      <div class="flex items-center justify-between pt-2">
+        <div class="flex items-center gap-2">
+          <span class="w-1.5 h-1.5 rounded-full bg-accent-gold"></span>
+          <h2 class="font-serif-kr text-sm sm:text-base font-medium text-ink-secondary">
+            지난 시간의 같은 날
+          </h2>
+        </div>
+
+        <button type="button" onclick="openPastModal()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-paper-card border border-paper-border text-xs font-medium text-ink-secondary hover:text-ink-primary hover:border-ink-muted transition-all shadow-2xs">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+          <span>과거 연도 기록 추가</span>
+        </button>
+      </div>
+
+      <!-- 과거 연도 타임라인 피드 (2025, 2024, 2023... 무제한 확장) -->
+      <div id="past-entries-timeline" class="relative space-y-5 pl-5 sm:pl-7 before:content-[''] before:absolute before:left-[8px] sm:before:left-[12px] before:top-3 before:bottom-3 before:w-[1px] before:bg-paper-border">
+        <!-- JS로 동적 렌더링 -->
+      </div>
+
+    </section>
+
+    <!-- ========================================== -->
+    <!-- VIEW 2: 모아보기 / 검색                     -->
+    <!-- ========================================== -->
+    <section id="view-archive" class="hidden max-w-2xl mx-auto space-y-6 animate-fade-in">
+      <div class="space-y-2">
+        <h2 class="font-serif-kr text-2xl font-semibold text-ink-primary">시간의 서랍</h2>
+        <p class="text-sm text-ink-secondary">쌓여온 모든 날들의 기록을 검색하거나 연도별로 돌아봅니다.</p>
+      </div>
+
+      <!-- 검색 및 필터 바 -->
+      <div class="bg-paper-card p-4 rounded-2xl border border-paper-border shadow-paper space-y-3">
+        <div class="relative">
+          <svg class="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          <input 
+            type="text" 
+            id="archive-search-input" 
+            oninput="renderArchive()" 
+            placeholder="기억 속 단어나 문장을 검색해보세요..." 
+            class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-paper-bg border border-paper-border/80 text-sm text-ink-primary placeholder:text-ink-muted"
+          />
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="archive-year-filter" onchange="renderArchive()" class="px-3 py-1.5 rounded-xl bg-paper-bg border border-paper-border text-xs text-ink-secondary">
+            <option value="ALL">모든 연도</option>
+          </select>
+
+          <select id="archive-mood-filter" onchange="renderArchive()" class="px-3 py-1.5 rounded-xl bg-paper-bg border border-paper-border text-xs text-ink-secondary">
+            <option value="ALL">모든 마음 색채</option>
+          </select>
+
+          <span id="archive-count-badge" class="ml-auto text-xs text-ink-muted">총 0개의 기록</span>
+        </div>
+      </div>
+
+      <!-- 검색 결과 리스트 -->
+      <div id="archive-list" class="space-y-4">
+        <!-- JS 렌더링 -->
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- VIEW 3: 데이터 백업 및 관리                  -->
+    <!-- ========================================== -->
+    <section id="view-backup" class="hidden max-w-2xl mx-auto space-y-6 animate-fade-in">
+      <div class="space-y-2">
+        <h2 class="font-serif-kr text-2xl font-semibold text-ink-primary">기록 보관함 관리</h2>
+        <p class="text-sm text-ink-secondary">소중한 기록이 사라지지 않도록 파일로 백업하거나 복원할 수 있습니다.</p>
+      </div>
+
+      <div class="bg-paper-card rounded-3xl border border-paper-border shadow-paper p-6 sm:p-8 space-y-6">
+        <!-- 통계 요약 -->
+        <div class="grid grid-cols-3 gap-3 p-4 rounded-2xl bg-paper-bg border border-paper-border/70 text-center">
+          <div>
+            <div id="stat-total-entries" class="font-serif-kr text-xl sm:text-2xl font-semibold text-ink-primary">0</div>
+            <div class="text-xs text-ink-muted mt-0.5">전체 일기</div>
+          </div>
+          <div>
+            <div id="stat-total-years" class="font-serif-kr text-xl sm:text-2xl font-semibold text-accent-terracotta">0</div>
+            <div class="text-xs text-ink-muted mt-0.5">기록된 연도</div>
+          </div>
+          <div>
+            <div id="stat-oldest-year" class="font-serif-kr text-xl sm:text-2xl font-semibold text-accent-sage">-</div>
+            <div class="text-xs text-ink-muted mt-0.5">가장 오래된 해</div>
+          </div>
+        </div>
+
+        <!-- 내보내기 -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-paper-border/60">
+          <div>
+            <h3 class="text-sm font-semibold text-ink-primary">기록 내보내기 (JSON 백업)</h3>
+            <p class="text-xs text-ink-secondary mt-1">지금까지 작성한 모든 연도의 일기와 그림 메모를 기기에 저장합니다.</p>
+          </div>
+          <button type="button" onclick="exportData()" class="shrink-0 px-4 py-2.5 rounded-full bg-ink-primary text-paper-bg text-xs font-medium hover:bg-[#3F3A36] transition-colors">
+            백업 파일 다운로드
+          </button>
+        </div>
+
+        <!-- 불러오기 -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4 border-t border-paper-border/60">
+          <div>
+            <h3 class="text-sm font-semibold text-ink-primary">백업 파일 복원하기</h3>
+            <p class="text-xs text-ink-secondary mt-1">이전에 저장해둔 JSON 파일을 불러와 기록을 복구합니다.</p>
+          </div>
+          <label class="shrink-0 cursor-pointer px-4 py-2.5 rounded-full bg-paper-subtle border border-paper-border text-ink-primary text-xs font-medium hover:bg-paper-border/50 transition-colors text-center">
+            파일 선택하기
+            <input type="file" accept=".json" class="hidden" onchange="importData(event)" />
+          </label>
+        </div>
+
+        <!-- 샘플 초기화 -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4 border-t border-paper-border/60">
+          <div>
+            <h3 class="text-sm font-semibold text-ink-secondary">체험용 샘플 데이터 초기화</h3>
+            <p class="text-xs text-ink-muted mt-1">기본 제공되는 2023~2025년 예시 일기 상태로 되돌립니다.</p>
+          </div>
+          <button type="button" onclick="resetToSampleData()" class="shrink-0 px-4 py-2 rounded-full border border-paper-border text-xs text-ink-muted hover:text-accent-terracotta hover:border-accent-terracotta transition-colors">
+            샘플 데이터 복원
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 푸터 -->
+  <footer class="max-w-2xl w-full mx-auto px-6 py-8 text-center text-xs text-ink-muted font-light">
+    오늘의 한 줄이 내년의 나에게 건네는 다정한 인사가 됩니다.
+  </footer>
+
+  <!-- ========================================== -->
+  <!-- MODAL 1: 날짜 선택 (월/일 이동)              -->
+  <!-- ========================================== -->
+  <div id="date-modal" class="hidden fixed inset-0 z-50 bg-ink-primary/30 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-paper-card rounded-3xl border border-paper-border shadow-xl max-w-sm w-full p-6 space-y-5 animate-fade-in">
+      <div class="flex items-center justify-between">
+        <h3 class="font-serif-kr text-lg font-semibold text-ink-primary">날짜 이동하기</h3>
+        <button type="button" onclick="closeDateModal()" class="text-ink-muted hover:text-ink-primary p-1">✕</button>
+      </div>
+
+      <p class="text-xs text-ink-secondary">보고 싶은 월과 일을 선택하면 해당 날짜의 모든 연도 기록이 열립니다.</p>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs text-ink-muted mb-1">월 (Month)</label>
+          <select id="modal-month-select" onchange="updateModalDays()" class="w-full p-2.5 rounded-xl bg-paper-bg border border-paper-border text-sm text-ink-primary">
+            <!-- JS 생성 -->
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs text-ink-muted mb-1">일 (Day)</label>
+          <select id="modal-day-select" class="w-full p-2.5 rounded-xl bg-paper-bg border border-paper-border text-sm text-ink-primary">
+            <!-- JS 생성 -->
+          </select>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeDateModal()" class="px-4 py-2 rounded-full text-xs text-ink-secondary hover:bg-paper-subtle">취소</button>
+        <button type="button" onclick="applyModalDate()" class="px-5 py-2 rounded-full bg-ink-primary text-paper-bg text-xs font-medium">이동하기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- MODAL 2: 과거 연도 기록 수동 추가/수정       -->
+  <!-- ========================================== -->
+  <div id="past-modal" class="hidden fixed inset-0 z-50 bg-ink-primary/30 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-paper-card rounded-3xl border border-paper-border shadow-xl max-w-md w-full p-6 space-y-4 animate-fade-in my-auto">
+      <div class="flex items-center justify-between">
+        <h3 id="past-modal-title" class="font-serif-kr text-lg font-semibold text-ink-primary">과거 연도 기록 추가</h3>
+        <button type="button" onclick="closePastModal()" class="text-ink-muted hover:text-ink-primary p-1">✕</button>
+      </div>
+
+      <p class="text-xs text-ink-secondary">
+        종이 일기장이나 메모장에 적어두었던 <span id="past-modal-mmdd" class="font-semibold text-ink-primary">12월 31일</span>의 옛 기록을 옮겨 적어보세요.
+      </p>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs text-ink-muted mb-1">연도 선택</label>
+          <input type="number" id="past-year-input" min="1950" max="2025" value="2025" class="w-full p-2.5 rounded-xl bg-paper-bg border border-paper-border text-sm text-ink-primary" />
+        </div>
+        <div>
+          <label class="block text-xs text-ink-muted mb-1">그날의 마음 색채</label>
+          <div class="flex items-center gap-2">
+            <span id="past-mood-preview-dot" class="w-5 h-5 rounded-full shrink-0 border border-black/10 transition-colors" style="background-color: #8CA189;"></span>
+            <select id="past-mood-select" onchange="updatePastMoodPreviewDot()" class="w-full p-2.5 rounded-xl bg-paper-bg border border-paper-border text-sm text-ink-primary">
+              <!-- JS 렌더링 -->
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs text-ink-muted mb-1">일기 내용</label>
+        <textarea id="past-content-input" rows="4" placeholder="그해 오늘의 기억을 적어주세요..." class="w-full p-3 rounded-2xl bg-paper-bg border border-paper-border text-sm text-ink-primary leading-relaxed resize-none"></textarea>
+      </div>
+
+      <!-- 과거 연도 모달용 손그림 메모 토글 -->
+      <div>
+        <div class="flex items-center justify-between mb-1.5">
+          <button type="button" onclick="togglePastDrawingPad()" class="inline-flex items-center gap-1.5 text-xs text-ink-secondary hover:text-ink-primary transition-colors">
+            <svg class="w-3.5 h-3.5 text-accent-terracotta" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+            <span id="past-drawing-toggle-text">과거 그림 메모 추가하기</span>
+          </button>
+          <div id="past-drawing-controls" class="hidden flex items-center gap-2">
+            <button type="button" onclick="undoCanvas('past')" class="text-[11px] text-ink-muted hover:text-ink-primary">실행취소</button>
+            <button type="button" onclick="clearCanvas('past')" class="text-[11px] text-ink-muted hover:text-accent-terracotta">지우기</button>
+          </div>
+        </div>
+        <div id="past-drawing-wrapper" class="hidden relative w-full h-36 bg-[#FFFEFC] rounded-xl border border-paper-border overflow-hidden">
+          <canvas id="past-drawing-canvas" class="drawing-canvas w-full h-full block"></canvas>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between pt-2">
+        <button type="button" id="past-delete-btn" onclick="deletePastEntry()" class="hidden text-xs text-accent-terracotta hover:underline">이 기록 삭제</button>
+        <div class="flex gap-2 ml-auto">
+          <button type="button" onclick="closePastModal()" class="px-4 py-2 rounded-full text-xs text-ink-secondary hover:bg-paper-subtle">취소</button>
+          <button type="button" onclick="savePastEntry()" class="px-5 py-2 rounded-full bg-ink-primary text-paper-bg text-xs font-medium">저장하기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 (alert 대체) -->
+  <div id="toast-box" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 translate-y-2">
+    <div id="toast-message" class="px-5 py-2.5 rounded-full bg-ink-primary text-paper-bg text-xs sm:text-sm shadow-lg">
+      알림 메시지
+    </div>
+  </div>
+
+  <!-- 이메일 로그인 모달 -->
+  <div id="auth-modal" class="hidden fixed inset-0 z-50 bg-ink-primary/30 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-paper-card rounded-3xl border border-paper-border shadow-xl max-w-sm w-full p-6 space-y-4 animate-fade-in">
+      <div class="flex items-center justify-between">
+        <h3 class="font-serif-kr text-lg font-semibold text-ink-primary">클라우드 동기화 로그인</h3>
+        <button type="button" onclick="closeAuthModal()" class="text-ink-muted hover:text-ink-primary p-1">✕</button>
+      </div>
+
+      <div id="auth-signed-out-box" class="space-y-3">
+        <p class="text-xs text-ink-secondary leading-relaxed">
+          이메일을 입력하면 로그인 링크를 보내드려요. 다른 기기에서도 같은 계정으로 일기를 불러올 수 있습니다.
+        </p>
+        <input
+          type="email"
+          id="auth-email-input"
+          placeholder="name@example.com"
+          class="w-full p-2.5 rounded-xl bg-paper-bg border border-paper-border text-sm text-ink-primary"
+        />
+        <button type="button" onclick="sendMagicLink()" class="w-full py-2.5 rounded-full bg-ink-primary text-paper-bg text-xs font-medium hover:bg-[#3F3A36] transition-colors">
+          로그인 링크 보내기
+        </button>
+      </div>
+
+      <div id="auth-signed-in-box" class="hidden space-y-3">
+        <p class="text-xs text-ink-secondary">현재 로그인된 계정</p>
+        <div id="auth-user-email" class="p-3 rounded-xl bg-paper-bg border border-paper-border text-xs font-medium text-ink-primary break-all"></div>
+        <div class="flex gap-2">
+          <button type="button" onclick="pullEntriesFromSupabase()" class="flex-1 py-2 rounded-full bg-paper-subtle border border-paper-border text-xs font-medium text-ink-primary">
+            지금 동기화
+          </button>
+          <button type="button" onclick="signOutSupabase()" class="flex-1 py-2 rounded-full bg-ink-primary text-paper-bg text-xs font-medium">
+            로그아웃
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* ==========================================================================
+       1. 상수 및 전역 상태 선언 (누락 복구)
+    ========================================================================== */
+    const STORAGE_KEY = 'ongi_diary_entries_v1';
+    const CURRENT_YEAR = new Date().getFullYear();
+    const SUPABASE_CONFIG = {
+      url: 'https://thjbwokaxjbbgfbrpyln.supabase.co',
+      anonKey: 'sb_publishable_9a5MmgG6jI25FE7XyFJjRQ_ezJFIlhd' // Supabase Project Settings -> API Keys의 publishable 키
+    };
+    let supabaseClient = null;
+    let supabaseUser = null;
+
+    const MOODS = [
+      { id: 'sage', name: '세이지 그린', hex: '#8CA189', desc: '잔잔하고 숨 쉬기 편한 날' },
+      { id: 'terracotta', name: '테라코타', hex: '#C86D51', desc: '온기가 돌고 마음이 움직인 날' },
+      { id: 'gold', name: '은은한 골드', hex: '#B89B6A', desc: '작은 성취나 감사함이 남은 날' },
+      { id: 'mist', name: '안개 회색', hex: '#9FA5A8', desc: '흐릿하고 생각이 많았던 날' },
+      { id: 'sky', name: '새벽 하늘', hex: '#8FA8B8', desc: '맑고 차분하게 정돈된 날' },
+      { id: 'plum', name: '말린 자두', hex: '#9A7B8C', desc: '여운이 길고 깊은 감정의 날' },
+      { id: 'oat', name: '오트밀', hex: '#CFC4B4', desc: '무난하게 흘러간 보통의 날' },
+      { id: 'clay', name: '구운 흙', hex: '#B5896B', desc: '단단하게 버텨낸 하루' },
+      { id: 'moss', name: '이끼', hex: '#6E826C', desc: '조용히 회복한 시간' },
+      { id: 'peach', name: '복숭아빛', hex: '#DDA693', desc: '다정함이 오간 날' },
+      { id: 'slate', name: '밤안개', hex: '#5D6873', desc: '무겁거나 가라앉은 날' },
+      { id: 'butter', name: '버터 크림', hex: '#E3D3A3', desc: '가볍고 기분 좋게 웃은 날' }
+    ];
+
+    const PEN_COLORS = [
+      { name: '먹색', hex: '#2C2925' },
+      { name: '테라코타', hex: '#C86D51' },
+      { name: '세이지', hex: '#6B8E78' },
+      { name: '골드', hex: '#B89B6A' },
+      { name: '슬레이트', hex: '#5D6873' },
+      { name: '자두', hex: '#9A7B8C' }
+    ];
+
+    const PROMPTS = [
+      '오늘 하루 중 마음에 가장 오래 머문 순간은 언제인가요?',
+      '지금 내 몸과 마음의 온도는 어떤 색에 가까울까요?',
+      '내년의 나에게 꼭 남겨두고 싶은 한 문장은 무엇인가요?',
+      '오늘 스쳐간 사람 중 고마웠던 얼굴이 있나요?'
+    ];
+
+    const nowDate = new Date();
+    const state = {
+      activeTab: 'calendar',
+      calendarYear: CURRENT_YEAR,
+      year: CURRENT_YEAR,
+      month: nowDate.getMonth() + 1,
+      day: nowDate.getDate(),
+      selectedMood: 'sage',
+      currentImage: '',
+      currentDrawing: '',
+      drawingOpen: false,
+      pastDrawingOpen: false,
+      editingPastYear: null,
+      showPrompt: true,
+      promptIndex: 0,
+      moodGuideOpen: false,
+      calendarLegendOpen: false,
+      entries: []
+    };
+
+    const canvasControllers = {
+      main: {
+        canvas: null,
+        ctx: null,
+        isDrawing: false,
+        color: PEN_COLORS[0].hex,
+        size: 2,
+        isEraser: false,
+        history: [],
+        hasContent: false,
+        lastX: 0,
+        lastY: 0,
+        lastTime: 0,
+        currentWidth: 2
+      },
+      past: {
+        canvas: null,
+        ctx: null,
+        isDrawing: false,
+        color: PEN_COLORS[0].hex,
+        size: 3,
+        isEraser: false,
+        history: [],
+        hasContent: false,
+        lastX: 0,
+        lastY: 0,
+        lastTime: 0,
+        currentWidth: 3
+      }
+    };
+
+    function getInitialSampleEntries() {
+      return [];
+    }
+
+    function loadEntriesFromStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function initSupabaseClient() {
+      try {
+        if (!window.supabase || !SUPABASE_CONFIG.url || !SUPABASE_CONFIG.anonKey) {
+          updateAuthUI();
+          return;
+        }
+        supabaseClient = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        supabaseClient.auth.getSession().then(({ data, error }) => {
+          if (error) {
+            console.warn('세션 확인 실패:', error.message);
+          }
+          supabaseUser = data?.session?.user || null;
+          updateAuthUI();
+          if (supabaseUser) {
+            pullEntriesFromSupabase();
+          }
+        }).catch(err => {
+          console.warn('Supabase 연결 확인 실패:', err);
+          updateAuthUI();
+        });
+        supabaseClient.auth.onAuthStateChange((_event, session) => {
+          supabaseUser = session?.user || null;
+          updateAuthUI();
+          if (supabaseUser) {
+            pullEntriesFromSupabase();
+          }
+        });
+      } catch (err) {
+        console.error('Supabase 초기화 실패:', err);
+        updateAuthUI();
+      }
+    }
+
+    function updateAuthUI() {
+      const btn = document.getElementById('auth-status-btn');
+      const outBox = document.getElementById('auth-signed-out-box');
+      const inBox = document.getElementById('auth-signed-in-box');
+      const emailEl = document.getElementById('auth-user-email');
+
+      if (supabaseUser) {
+        if (btn) btn.textContent = '동기화됨';
+        if (outBox) outBox.classList.add('hidden');
+        if (inBox) inBox.classList.remove('hidden');
+        if (emailEl) emailEl.textContent = supabaseUser.email || supabaseUser.id;
+      } else {
+        if (btn) btn.textContent = '로그인';
+        if (outBox) outBox.classList.remove('hidden');
+        if (inBox) inBox.classList.add('hidden');
+      }
+    }
+
+    function openAuthModal() {
+      if (!supabaseClient) {
+        showToast('Supabase 설정을 먼저 확인해 주세요.');
+        return;
+      }
+      updateAuthUI();
+      document.getElementById('auth-modal').classList.remove('hidden');
+    }
+
+    function closeAuthModal() {
+      document.getElementById('auth-modal').classList.add('hidden');
+    }
+
+    async function sendMagicLink() {
+      if (!supabaseClient) {
+        showToast('Supabase 연결이 아직 준비되지 않았습니다.');
+        return;
+      }
+      const emailInput = document.getElementById('auth-email-input');
+      const email = (emailInput?.value || '').trim();
+      if (!email) {
+        showToast('이메일 주소를 입력해 주세요.');
+        return;
+      }
+      try {
+        const href = window.location.href || '';
+        const isHttp = /^https?:\/\//i.test(href);
+        const options = isHttp ? { emailRedirectTo: href } : undefined;
+        const { error } = await supabaseClient.auth.signInWithOtp(
+          options ? { email, options } : { email }
+        );
+        if (error) throw error;
+        showToast('메일함에서 로그인 링크를 눌러 주세요.');
+      } catch (err) {
+        console.error('로그인 링크 발송 실패:', err);
+        const msg = err?.message || '링크 발송에 실패했습니다.';
+        if (msg.toLowerCase().includes('failed to fetch') || msg.toLowerCase().includes('network')) {
+          showToast('네트워크 연결 차단(CORS/광고차단/프록시)으로 서버에 닿지 않아요.');
+        } else if (msg.toLowerCase().includes('api key') || msg.toLowerCase().includes('jwt')) {
+          showToast('API 키 형식 확인이 필요해요 (anon/publishable 키).');
+        } else if (msg.toLowerCase().includes('rate limit')) {
+          showToast('요청이 너무 많아요. 잠시 후 다시 시도해 주세요.');
+        } else {
+          showToast(`발송 실패: ${msg}`);
+        }
+      }
+    }
+
+    async function signOutSupabase() {
+      if (!supabaseClient) return;
+      try {
+        await supabaseClient.auth.signOut();
+        supabaseUser = null;
+        updateAuthUI();
+        closeAuthModal();
+        showToast('로그아웃되었습니다.');
+      } catch (err) {
+        console.error('로그아웃 실패:', err);
+      }
+    }
+
+    async function pullEntriesFromSupabase() {
+      if (!supabaseClient || !supabaseUser) return;
+      try {
+        const { data, error } = await supabaseClient
+          .from('entries')
+          .select('id, year, month_day, mood, content, drawing_url, image_url')
+          .eq('user_id', supabaseUser.id);
+        if (error) throw error;
+        if (Array.isArray(data) && data.length > 0) {
+          state.entries = data.map(row => ({
+            id: row.id,
+            year: row.year,
+            month_day: row.month_day,
+            mood: row.mood || 'sage',
+            content: row.content || '',
+            drawing: row.drawing_url || '',
+            image: row.image_url || ''
+          }));
+          saveToStorage();
+          if (state.activeTab === 'calendar') renderAnnualCalendar();
+          else if (state.activeTab === 'today') renderTodayView();
+        }
+      } catch (err) {
+        console.error('Supabase 불러오기 실패:', err);
+      }
+    }
+
+    async function syncEntryToSupabase(entry) {
+      if (!supabaseClient || !supabaseUser || !entry) return;
+      try {
+        const { error } = await supabaseClient
+          .from('entries')
+          .upsert({
+            user_id: supabaseUser.id,
+            year: entry.year,
+            month_day: entry.month_day,
+            mood: entry.mood || 'sage',
+            content: entry.content || '',
+            drawing_url: entry.drawing || null,
+            image_url: entry.image || null
+          }, { onConflict: 'user_id,year,month_day' });
+        if (error) throw error;
+      } catch (err) {
+        console.error('Supabase 저장 실패:', err);
+      }
+    }
+
+    function saveToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.entries));
+      } catch (e) {
+        showToast('저장 공간이 부족하여 일부 이미지가 저장되지 않을 수 있습니다.');
+      }
+    }
+
+    /* ==========================================================================
+       4. 날짜 유틸리티
+    ========================================================================== */
+    function formatMonthDay(m, d) {
+      return `${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+
+    function getDaysInMonth(month) {
+      const days = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+      return days[month - 1];
+    }
+
+    function getKoreanWeekday(year, month, day) {
+      const date = new Date(year, month - 1, day);
+      const weekdays = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
+      return weekdays[date.getDay()];
+    }
+
+    function changeDay(delta) {
+      const tempDate = new Date(state.year, state.month - 1, state.day + delta);
+      state.month = tempDate.getMonth() + 1;
+      state.day = tempDate.getDate();
+      renderTodayView();
+    }
+
+    function jumpToToday() {
+      const now = new Date();
+      state.month = now.getMonth() + 1;
+      state.day = now.getDate();
+      state.year = state.calendarYear;
+      renderTodayView();
+    }
+
+    function changeCalendarYear(delta) {
+      state.calendarYear += delta;
+      state.year = state.calendarYear;
+      syncYearLabels();
+      if (state.activeTab === 'calendar') {
+        renderAnnualCalendar();
+      } else if (state.activeTab === 'today') {
+        renderTodayView();
+      }
+    }
+
+    function syncYearLabels() {
+      const y = state.calendarYear;
+      document.getElementById('calendar-main-heading').textContent = `${y}년`;
+      document.getElementById('back-to-calendar-label').textContent = `← ${y}년 달력으로`;
+    }
+
+    function openTodayOngiEntry() {
+      const now = new Date();
+      state.month = now.getMonth() + 1;
+      state.day = now.getDate();
+      state.year = state.calendarYear;
+      switchTab('today');
+    }
+
+    function openDayJournal(month, day) {
+      state.month = month;
+      state.day = day;
+      state.year = state.calendarYear;
+      switchTab('today');
+    }
+
+    /* ==========================================================================
+       4.5 연간 달력 렌더링 (1년 전체 온기 한눈에)
+    ========================================================================== */
+    function isLeapYear(year) {
+      return (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
+    }
+
+    function getActualDaysInMonth(year, month) {
+      if (month === 2) return isLeapYear(year) ? 29 : 28;
+      return getDaysInMonth(month);
+    }
+
+    function toggleCalendarLegendGuide() {
+      state.calendarLegendOpen = !state.calendarLegendOpen;
+      const drawer = document.getElementById('calendar-legend-drawer');
+      const label = document.getElementById('calendar-legend-toggle-text');
+      if (state.calendarLegendOpen) {
+        drawer.classList.remove('hidden');
+        label.textContent = '접기';
+      } else {
+        drawer.classList.add('hidden');
+        label.textContent = '자세히 보기';
+      }
+    }
+
+    function renderAnnualCalendar() {
+      const year = state.calendarYear;
+      const grid = document.getElementById('annual-calendar-grid');
+      if (!grid) return;
+
+      const yearEntries = state.entries.filter(e => e.year === year);
+      const entryMap = new Map();
+      yearEntries.forEach(e => entryMap.set(e.month_day, e));
+
+      // 요약 통계
+      const uniqueMoods = new Set(yearEntries.map(e => e.mood).filter(Boolean));
+      const statDays = document.getElementById('cal-stat-days');
+      if (statDays) statDays.textContent = `${entryMap.size}일 · ${uniqueMoods.size}색`;
+
+      // 하단 범례 조약돌
+      const legendDots = document.getElementById('calendar-legend-dots');
+      if (legendDots) {
+        legendDots.innerHTML = MOODS.map(m => `
+          <span class="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10" style="background-color: ${m.hex};" title="${m.name}"></span>
+        `).join('');
+      }
+
+      const now = new Date();
+      const isCurrentYear = year === now.getFullYear();
+      const todayMonth = now.getMonth() + 1;
+      const todayDay = now.getDate();
+
+      let html = '';
+      for (let month = 1; month <= 12; month++) {
+        const firstDayOfWeek = new Date(year, month - 1, 1).getDay(); // 0=일 ~ 6=토
+        const daysInMonth = getActualDaysInMonth(year, month);
+
+        let cellsHtml = '';
+        for (let i = 0; i < firstDayOfWeek; i++) {
+          cellsHtml += `<span class="h-5 sm:h-6"></span>`;
+        }
+
+        for (let day = 1; day <= daysInMonth; day++) {
+          const md = formatMonthDay(month, day);
+          const entry = entryMap.get(md);
+          const moodObj = entry ? (MOODS.find(m => m.id === entry.mood) || MOODS[3]) : null;
+          const isToday = isCurrentYear && month === todayMonth && day === todayDay;
+
+          const dotHtml = moodObj
+            ? `<span class="w-1.5 h-1.5 rounded-full border border-black/10 mb-[1px]" style="background-color: ${moodObj.hex};" title="${month}월 ${day}일 · ${moodObj.name}"></span>`
+            : `<span class="w-1.5 h-1.5 mb-[1px]"></span>`;
+
+          const todayRing = isToday ? 'ring-1 ring-[#111111] font-bold' : 'font-normal';
+
+          cellsHtml += `
+            <button
+              type="button"
+              onclick="openDayJournal(${month}, ${day})"
+              class="h-5 sm:h-6 flex flex-col items-center justify-center rounded-sm text-[10px] sm:text-[11px] leading-none text-[#222222] hover:bg-[#F3F3F3] transition-colors ${todayRing}"
+              aria-label="${year}년 ${month}월 ${day}일"
+            >
+              ${dotHtml}
+              <span>${day}</span>
+            </button>
+          `;
+        }
+
+        html += `
+          <div class="min-w-0">
+            <h2 class="text-[13px] sm:text-[15px] font-bold text-[#111111] mb-1.5 tracking-tight">${month}월</h2>
+            <div class="month-days-grid">
+              ${cellsHtml}
+            </div>
+          </div>
+        `;
+      }
+
+      grid.innerHTML = html;
+    }
+
+    function renderTodayView() {
+      const md = formatMonthDay(state.month, state.day);
+      const now = new Date();
+      const isActualToday = (state.month === (now.getMonth() + 1)) && (state.day === now.getDate());
+
+      // 자세히 보기 드로어
+      const legendDrawer = document.getElementById('calendar-legend-drawer');
+      if (legendDrawer) {
+        legendDrawer.innerHTML = MOODS.map(m => `
+          <div class="flex items-center gap-1.5 text-[10px] text-[#444444]">
+            <span class="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10" style="background-color: ${m.hex};"></span>
+            <span class="truncate">${m.name}</span>
+          </div>
+        `).join('');
+      }
+
+      const sameDayEntries = state.entries.filter(item => item.month_day === md);
+      document.getElementById('header-record-count').textContent = `총 ${sameDayEntries.length}개의 시간의 겹`;
+
+      const currentEntry = sameDayEntries.find(item => item.year === state.year);
+      const textarea = document.getElementById('current-entry-content');
+      const imgWrapper = document.getElementById('current-image-preview-wrapper');
+      const imgPreview = document.getElementById('current-image-preview');
+
+      if (currentEntry) {
+        textarea.value = currentEntry.content;
+        state.selectedMood = MOODS.some(m => m.id === currentEntry.mood) ? currentEntry.mood : 'sage';
+        state.currentImage = currentEntry.image || '';
+        state.currentDrawing = currentEntry.drawing || '';
+      } else {
+        textarea.value = '';
+        state.selectedMood = 'sage';
+        state.currentImage = '';
+        state.currentDrawing = '';
+      }
+
+      if (state.currentDrawing) {
+        setDrawingPadVisibility(true);
+        loadImageToCanvas('main', state.currentDrawing);
+      } else {
+        setDrawingPadVisibility(false);
+        clearCanvas('main', true);
+      }
+
+      if (state.currentImage) {
+        imgPreview.src = state.currentImage;
+        imgWrapper.classList.remove('hidden');
+      } else {
+        imgWrapper.classList.add('hidden');
+        imgPreview.src = '';
+      }
+
+      renderMoodButtons();
+
+      const pastEntries = sameDayEntries
+        .filter(item => item.year !== state.year)
+        .sort((a, b) => b.year - a.year);
+
+      renderPastTimeline(pastEntries);
+    }
+
+    function renderPastTimeline(pastEntries) {
+      const container = document.getElementById('past-entries-timeline');
+      if (!container) return;
+
+      if (!pastEntries || pastEntries.length === 0) {
+        container.innerHTML = `
+          <div class="bg-paper-card/80 rounded-2xl border border-paper-border p-6 text-center text-sm text-ink-muted">
+            아직 이 날짜에 남겨진 지난 해의 기록이 없습니다.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = pastEntries.map(entry => {
+        const moodObj = MOODS.find(m => m.id === entry.mood) || MOODS[3];
+        const yearsAgo = CURRENT_YEAR - entry.year;
+        const imageHtml = entry.image 
+          ? `<div class="mt-3.5 rounded-xl overflow-hidden border border-paper-border max-h-60">
+               <img src="${entry.image}" alt="${entry.year}년 사진" class="w-full h-full object-cover max-h-60" />
+             </div>` 
+          : '';
+        const drawingHtml = entry.drawing
+          ? `<div class="mt-3.5 p-3 rounded-xl bg-[#FFFEFC] border border-paper-border/80">
+               <img src="${entry.drawing}" alt="${entry.year}년 손그림 메모" class="w-full max-h-52 object-contain mx-auto" />
+             </div>`
+          : '';
+
+        return `
+          <article class="relative group bg-paper-card rounded-2xl border border-paper-border p-5 sm:p-6 shadow-paper hover:shadow-paper-hover transition-all">
+            <!-- 타임라인 노드 점 (그날의 마음 색채) -->
+            <span class="absolute -left-[25px] sm:-left-[33px] top-7 w-2.5 h-2.5 rounded-full border border-black/10 shadow-2xs group-hover:scale-125 transition-transform" style="background-color: ${moodObj.hex};"></span>
+
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2.5">
+                <span class="font-serif-kr text-base sm:text-lg font-semibold text-ink-primary">${entry.year}년</span>
+                <span class="text-[11px] text-ink-muted px-2.5 py-0.5 rounded-full bg-paper-subtle">${yearsAgo}년 전 오늘</span>
+                <span 
+                  class="w-3.5 h-3.5 rounded-full border border-black/10 shadow-2xs cursor-help transition-transform hover:scale-125" 
+                  style="background-color: ${moodObj.hex};" 
+                  title="${moodObj.name} — ${moodObj.desc}"
+                ></span>
+              </div>
+
+              <button type="button" onclick="openPastModal(${entry.year})" class="opacity-100 sm:opacity-0 group-hover:opacity-100 text-xs text-ink-muted hover:text-ink-primary px-2 py-1 rounded-lg hover:bg-paper-subtle transition-all">
+                수정
+              </button>
+            </div>
+
+            ${entry.content ? `<p class="text-ink-primary/90 text-sm sm:text-[15px] leading-[1.85] whitespace-pre-line font-normal">${escapeHtml(entry.content)}</p>` : ''}
+            ${drawingHtml}
+            ${imageHtml}
+          </article>
+        `;
+      }).join('');
+    }
+
+    /* ==========================================================================
+       6. 색채 팔레트 ('오늘 마음의 결') 및 필압 드로잉 패드
+    ========================================================================== */
+    function initMoodSelector() {
+      renderMoodButtons();
+      renderMoodGuideList();
+    }
+
+    function populateMoodSelectDropdowns() {
+      const optionsHtml = MOODS.map(m => `<option value="${m.id}">● ${m.name}</option>`).join('');
+      document.getElementById('past-mood-select').innerHTML = optionsHtml;
+      document.getElementById('archive-mood-filter').innerHTML = `<option value="ALL">모든 마음 색채</option>` + optionsHtml;
+    }
+
+    function updatePastMoodPreviewDot() {
+      const val = document.getElementById('past-mood-select').value;
+      const moodObj = MOODS.find(m => m.id === val) || MOODS[3];
+      document.getElementById('past-mood-preview-dot').style.backgroundColor = moodObj.hex;
+    }
+
+    function toggleMoodGuide() {
+      state.moodGuideOpen = !state.moodGuideOpen;
+      const drawer = document.getElementById('mood-guide-drawer');
+      const btnText = document.getElementById('mood-guide-btn-text');
+
+      if (state.moodGuideOpen) {
+        drawer.classList.remove('hidden');
+        btnText.textContent = '접기 ▴';
+        renderMoodGuideList();
+      } else {
+        drawer.classList.add('hidden');
+        btnText.textContent = '자세히 보기 ▾';
+      }
+    }
+
+    function renderMoodGuideList() {
+      const listEl = document.getElementById('mood-guide-list');
+      if (!listEl) return;
+
+      listEl.innerHTML = MOODS.map(m => {
+        const isSelected = state.selectedMood === m.id;
+        return `
+          <button 
+            type="button" 
+            onclick="selectMood('${m.id}')" 
+            class="flex items-start gap-2.5 p-2.5 rounded-xl text-left transition-colors ${isSelected ? 'bg-paper-card shadow-2xs ring-1 ring-paper-border' : 'hover:bg-paper-card/80'}"
+          >
+            <span class="w-3.5 h-3.5 rounded-full shrink-0 mt-0.5 border border-black/10" style="background-color: ${m.hex};"></span>
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-ink-primary">${m.name}</div>
+              <div class="text-[11px] text-ink-secondary leading-snug mt-0.5">${m.desc}</div>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderMoodButtons() {
+      const container = document.getElementById('mood-selector');
+      const selectedObj = MOODS.find(m => m.id === state.selectedMood) || MOODS[3];
+      const dotIndicator = document.getElementById('selected-mood-dot');
+      if (dotIndicator) dotIndicator.style.backgroundColor = selectedObj.hex;
+
+      // 오직 순수한 색상 조약돌 버튼으로만 표현 (이모티콘 및 텍스트 라벨 없음)
+      container.innerHTML = MOODS.map(m => {
+        const isSelected = state.selectedMood === m.id;
+        const ringStyle = isSelected
+          ? `box-shadow: 0 0 0 2px #FFFDF9, 0 0 0 4px #2C2925, 0 4px 12px ${m.hex}88; transform: scale(1.15);`
+          : '';
+        const baseClass = isSelected
+          ? 'opacity-100'
+          : 'opacity-85 hover:opacity-100 hover:scale-110';
+        return `
+          <button 
+            type="button" 
+            onclick="selectMood('${m.id}')" 
+            aria-label="${m.name}"
+            class="w-6 h-6 sm:w-7 sm:h-7 rounded-full border border-black/10 transition-all duration-200 ${baseClass}"
+            style="background-color: ${m.hex}; ${ringStyle}"
+          ></button>
+        `;
+      }).join('');
+
+      if (state.moodGuideOpen) {
+        renderMoodGuideList();
+      }
+    }
+
+    function selectMood(moodId) {
+      state.selectedMood = moodId;
+      renderMoodButtons();
+    }
+
+    /* --- 필압(Pointer Events) + 속도 감응형 손그림 캔버스 로직 --- */
+    function initPenPalette() {
+      const container = document.getElementById('pen-color-palette');
+      container.innerHTML = PEN_COLORS.map((c, idx) => `
+        <button 
+          type="button" 
+          onclick="setPenColor('${c.hex}', this)" 
+          title="${c.name}"
+          class="pen-color-btn w-5 h-5 rounded-full border border-black/10 transition-transform ${idx === 0 ? 'ring-2 ring-offset-2 ring-ink-primary scale-110' : 'opacity-80 hover:opacity-100'}"
+          style="background-color: ${c.hex};"
+        ></button>
+      `).join('');
+    }
+
+    function setPenColor(hex, btnEl) {
+      const ctrl = canvasControllers.main;
+      ctrl.color = hex;
+      ctrl.isEraser = false;
+      document.getElementById('eraser-btn').classList.remove('bg-paper-subtle', 'text-ink-primary');
+      document.querySelectorAll('.pen-color-btn').forEach(btn => {
+        btn.classList.remove('ring-2', 'ring-offset-2', 'ring-ink-primary', 'scale-110');
+        btn.classList.add('opacity-80');
+      });
+      if (btnEl) {
+        btnEl.classList.add('ring-2', 'ring-offset-2', 'ring-ink-primary', 'scale-110');
+        btnEl.classList.remove('opacity-80');
+      }
+    }
+
+    function setPenSize(size) {
+      const ctrl = canvasControllers.main;
+      ctrl.size = size;
+      ctrl.isEraser = false;
+      document.getElementById('eraser-btn').classList.remove('bg-paper-subtle', 'text-ink-primary');
+      document.querySelectorAll('.pen-size-btn').forEach(btn => {
+        if (parseInt(btn.dataset.size, 10) === size) {
+          btn.classList.add('border-paper-border', 'bg-paper-card', 'text-ink-primary');
+          btn.classList.remove('border-transparent', 'text-ink-secondary');
+        } else {
+          btn.classList.remove('border-paper-border', 'bg-paper-card', 'text-ink-primary');
+          btn.classList.add('border-transparent', 'text-ink-secondary');
+        }
+      });
+    }
+
+    function toggleEraser() {
+      const ctrl = canvasControllers.main;
+      ctrl.isEraser = !ctrl.isEraser;
+      const btn = document.getElementById('eraser-btn');
+      if (ctrl.isEraser) {
+        btn.classList.add('bg-paper-subtle', 'text-ink-primary');
+      } else {
+        btn.classList.remove('bg-paper-subtle', 'text-ink-primary');
+      }
+    }
+
+    function setDrawingPadVisibility(open) {
+      state.drawingOpen = open;
+      const wrapper = document.getElementById('drawing-pad-wrapper');
+      const btn = document.getElementById('drawing-toggle-btn');
+      const text = document.getElementById('drawing-toggle-text');
+
+      if (open) {
+        wrapper.classList.remove('hidden');
+        btn.classList.add('bg-paper-subtle', 'text-ink-primary');
+        text.textContent = '그림 메모 접기';
+        requestAnimationFrame(() => resizeCanvasPreserve('main'));
+      } else {
+        wrapper.classList.add('hidden');
+        btn.classList.remove('bg-paper-subtle', 'text-ink-primary');
+        text.textContent = '그림 메모 열기';
+      }
+    }
+
+    function toggleDrawingPad() {
+      setDrawingPadVisibility(!state.drawingOpen);
+    }
+
+    function updatePressureIndicator(isHardwarePen) {
+      const dot = document.getElementById('pressure-mode-dot');
+      const label = document.getElementById('pressure-mode-label');
+      if (!dot || !label) return;
+      if (isHardwarePen) {
+        dot.classList.remove('bg-accent-sage');
+        dot.classList.add('bg-accent-terracotta');
+        label.textContent = '펜 필압 감지 중';
+      } else {
+        dot.classList.remove('bg-accent-terracotta');
+        dot.classList.add('bg-accent-sage');
+        label.textContent = '속도 필압 모드';
+      }
+    }
+
+    function computeDynamicStrokeWidth(ctrl, e, x, y, now) {
+      if (ctrl.isEraser) return 18;
+
+      const baseSize = ctrl.size;
+      const hasRealPressure = (e.pointerType === 'pen') || (e.pressure > 0 && e.pressure !== 0.5);
+
+      let targetWidth = baseSize;
+      if (hasRealPressure) {
+        const curvedPressure = Math.pow(Math.max(0.05, e.pressure), 0.85);
+        targetWidth = baseSize * (0.35 + curvedPressure * 2.1);
+      } else {
+        const dt = Math.max(1, now - ctrl.lastTime);
+        const dist = Math.hypot(x - ctrl.lastX, y - ctrl.lastY);
+        const velocity = dist / dt;
+        const velocityFactor = Math.max(0.45, Math.min(1.55, 1.35 - velocity * 0.45));
+        targetWidth = baseSize * velocityFactor;
+      }
+
+      ctrl.currentWidth = ctrl.currentWidth * 0.65 + targetWidth * 0.35;
+      return ctrl.currentWidth;
+    }
+
+    function initDrawingCanvas(key) {
+      const canvas = document.getElementById(`${key}-drawing-canvas`);
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const ctrl = canvasControllers[key];
+      ctrl.canvas = canvas;
+      ctrl.ctx = ctx;
+
+      const getCoords = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top
+        };
+      };
+
+      const startDraw = (e) => {
+        if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        canvas.setPointerCapture(e.pointerId);
+
+        ctrl.isDrawing = true;
+        ctrl.history.push(canvas.toDataURL());
+        if (ctrl.history.length > 25) ctrl.history.shift();
+
+        const isHardwarePen = (e.pointerType === 'pen') || (e.pressure > 0 && e.pressure !== 0.5);
+        if (key === 'main') updatePressureIndicator(isHardwarePen);
+
+        const { x, y } = getCoords(e);
+        const now = performance.now();
+        ctrl.lastX = x;
+        ctrl.lastY = y;
+        ctrl.lastTime = now;
+        ctrl.currentWidth = ctrl.isEraser ? 18 : ctrl.size * (isHardwarePen ? Math.max(0.4, e.pressure * 1.6) : 0.9);
+
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.fillStyle = ctrl.isEraser ? '#FFFEFC' : ctrl.color;
+
+        ctx.beginPath();
+        ctx.arc(x, y, ctrl.currentWidth / 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctrl.hasContent = true;
+      };
+
+      const draw = (e) => {
+        if (!ctrl.isDrawing) return;
+        e.preventDefault();
+
+        const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+        for (const ev of events) {
+          const { x, y } = getCoords(ev);
+          const now = performance.now();
+          const strokeW = computeDynamicStrokeWidth(ctrl, ev, x, y, now);
+
+          ctx.beginPath();
+          ctx.moveTo(ctrl.lastX, ctrl.lastY);
+          ctx.lineTo(x, y);
+          ctx.strokeStyle = ctrl.isEraser ? '#FFFEFC' : ctrl.color;
+          ctx.lineWidth = strokeW;
+          ctx.stroke();
+
+          ctrl.lastX = x;
+          ctrl.lastY = y;
+          ctrl.lastTime = now;
+        }
+      };
+
+      const stopDraw = (e) => {
+        if (!ctrl.isDrawing) return;
+        ctrl.isDrawing = false;
+        if (e && e.pointerId !== undefined && canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
+        }
+      };
+
+      canvas.addEventListener('pointerdown', startDraw);
+      canvas.addEventListener('pointermove', draw);
+      canvas.addEventListener('pointerup', stopDraw);
+      canvas.addEventListener('pointercancel', stopDraw);
+    }
+
+    function resizeCanvasPreserve(key) {
+      const ctrl = canvasControllers[key];
+      const canvas = ctrl.canvas;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+
+      const prevData = ctrl.hasContent ? canvas.toDataURL() : null;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctrl.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctrl.ctx.scale(dpr, dpr);
+
+      if (prevData) {
+        loadImageToCanvas(key, prevData);
+      }
+    }
+
+    function loadImageToCanvas(key, dataUrl) {
+      const ctrl = canvasControllers[key];
+      if (!ctrl.canvas || !dataUrl) return;
+      const rect = ctrl.canvas.getBoundingClientRect();
+      const img = new Image();
+      img.onload = () => {
+        const w = rect.width || ctrl.canvas.width;
+        const h = rect.height || ctrl.canvas.height;
+        ctrl.ctx.clearRect(0, 0, w, h);
+        ctrl.ctx.drawImage(img, 0, 0, w, h);
+        ctrl.hasContent = true;
+      };
+      img.src = dataUrl;
+    }
+
+    function undoCanvas(key) {
+      const ctrl = canvasControllers[key];
+      if (!ctrl.history.length) {
+        clearCanvas(key, true);
+        return;
+      }
+      const prevUrl = ctrl.history.pop();
+      const rect = ctrl.canvas.getBoundingClientRect();
+      const img = new Image();
+      img.onload = () => {
+        ctrl.ctx.clearRect(0, 0, rect.width, rect.height);
+        ctrl.ctx.drawImage(img, 0, 0, rect.width, rect.height);
+      };
+      img.src = prevUrl;
+    }
+
+    function clearCanvas(key, silent = false) {
+      const ctrl = canvasControllers[key];
+      if (!ctrl.canvas) return;
+      const rect = ctrl.canvas.getBoundingClientRect();
+      ctrl.ctx.clearRect(0, 0, rect.width || ctrl.canvas.width, rect.height || ctrl.canvas.height);
+      ctrl.history = [];
+      ctrl.hasContent = false;
+      if (!silent) showToast('그림 메모를 지웠습니다.');
+    }
+
+    function getCanvasDataUrl(key) {
+      const ctrl = canvasControllers[key];
+      if (!ctrl.canvas || !ctrl.hasContent) return '';
+      return ctrl.canvas.toDataURL('image/png');
+    }
+
+    function togglePrompt() {
+      state.showPrompt = !state.showPrompt;
+      const box = document.getElementById('daily-prompt-box');
+      const text = document.getElementById('prompt-toggle-text');
+      if (state.showPrompt) {
+        box.classList.remove('hidden');
+        text.textContent = '질문 숨기기';
+      } else {
+        box.classList.add('hidden');
+        text.textContent = '질문 보기';
+      }
+    }
+
+    function shufflePrompt() {
+      state.promptIndex = (state.promptIndex + 1) % PROMPTS.length;
+      document.getElementById('daily-prompt-text').textContent = `"${PROMPTS[state.promptIndex]}"`;
+    }
+
+    function handleImageUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        state.currentImage = e.target.result;
+        document.getElementById('current-image-preview').src = state.currentImage;
+        document.getElementById('current-image-preview-wrapper').classList.remove('hidden');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function removeCurrentImage() {
+      state.currentImage = '';
+      document.getElementById('current-image-input').value = '';
+      document.getElementById('current-image-preview-wrapper').classList.add('hidden');
+    }
+
+    function saveCurrentEntry() {
+      const content = document.getElementById('current-entry-content').value.trim();
+      const md = formatMonthDay(state.month, state.day);
+      const drawingData = getCanvasDataUrl('main');
+
+      if (!content && !state.currentImage && !drawingData) {
+        showToast('기록할 글이나 그림을 남겨주세요.');
+        return;
+      }
+
+      const existingIdx = state.entries.findIndex(item => item.year === CURRENT_YEAR && item.month_day === md);
+
+      if (existingIdx > -1) {
+        state.entries[existingIdx].content = content;
+        state.entries[existingIdx].mood = state.selectedMood;
+        state.entries[existingIdx].image = state.currentImage;
+        state.entries[existingIdx].drawing = drawingData;
+      } else {
+        state.entries.push({
+          id: `entry-${CURRENT_YEAR}-${md}-${Date.now()}`,
+          year: CURRENT_YEAR,
+          month_day: md,
+          content: content,
+          mood: state.selectedMood,
+          image: state.currentImage,
+          drawing: drawingData
+        });
+      }
+
+      saveToStorage();
+      if (existingIdx > -1) {
+        syncEntryToSupabase(state.entries[existingIdx]);
+      }
+      renderTodayView();
+
+      const statusEl = document.getElementById('save-status-text');
+      statusEl.classList.remove('opacity-0');
+      setTimeout(() => statusEl.classList.add('opacity-0'), 2200);
+      showToast(`${state.month}월 ${state.day}일의 온기가 기록되었습니다.`);
+    }
+
+    /* ==========================================================================
+       7. 과거 연도 기록 수동 추가/수정 모달
+    ========================================================================== */
+    function togglePastDrawingPad(forceState = null) {
+      state.pastDrawingOpen = forceState !== null ? forceState : !state.pastDrawingOpen;
+      const wrapper = document.getElementById('past-drawing-wrapper');
+      const controls = document.getElementById('past-drawing-controls');
+      const text = document.getElementById('past-drawing-toggle-text');
+
+      if (state.pastDrawingOpen) {
+        wrapper.classList.remove('hidden');
+        controls.classList.remove('hidden');
+        text.textContent = '그림 메모 접기';
+        requestAnimationFrame(() => resizeCanvasPreserve('past'));
+      } else {
+        wrapper.classList.add('hidden');
+        controls.classList.add('hidden');
+        text.textContent = '과거 그림 메모 추가하기';
+      }
+    }
+
+    function openPastModal(editYear = null) {
+      const md = formatMonthDay(state.month, state.day);
+      document.getElementById('past-modal-mmdd').textContent = `${state.month}월 ${state.day}일`;
+
+      const yearInput = document.getElementById('past-year-input');
+      const moodSelect = document.getElementById('past-mood-select');
+      const contentInput = document.getElementById('past-content-input');
+      const deleteBtn = document.getElementById('past-delete-btn');
+      const titleEl = document.getElementById('past-modal-title');
+
+      document.getElementById('past-modal').classList.remove('hidden');
+
+      if (editYear) {
+        state.editingPastYear = editYear;
+        const target = state.entries.find(e => e.year === editYear && e.month_day === md);
+        titleEl.textContent = `${editYear}년 기록 수정`;
+        yearInput.value = editYear;
+        yearInput.disabled = true;
+        moodSelect.value = (target && MOODS.some(m => m.id === target.mood)) ? target.mood : 'sage';
+        updatePastMoodPreviewDot();
+        contentInput.value = target ? target.content : '';
+        deleteBtn.classList.remove('hidden');
+
+        if (target && target.drawing) {
+          togglePastDrawingPad(true);
+          loadImageToCanvas('past', target.drawing);
+        } else {
+          togglePastDrawingPad(false);
+          clearCanvas('past', true);
+        }
+      } else {
+        state.editingPastYear = null;
+        titleEl.textContent = '과거 연도 기록 추가';
+        let suggestedYear = CURRENT_YEAR - 1;
+        while (state.entries.some(e => e.year === suggestedYear && e.month_day === md)) {
+          suggestedYear--;
+        }
+        yearInput.value = suggestedYear;
+        yearInput.disabled = false;
+        moodSelect.value = 'sage';
+        updatePastMoodPreviewDot();
+        contentInput.value = '';
+        deleteBtn.classList.add('hidden');
+        togglePastDrawingPad(false);
+        clearCanvas('past', true);
+      }
+    }
+
+    function closePastModal() {
+      document.getElementById('past-modal').classList.add('hidden');
+    }
+
+    function savePastEntry() {
+      const year = parseInt(document.getElementById('past-year-input').value, 10);
+      const mood = document.getElementById('past-mood-select').value;
+      const content = document.getElementById('past-content-input').value.trim();
+      const md = formatMonthDay(state.month, state.day);
+      const pastDrawingData = getCanvasDataUrl('past');
+
+      if (!year || year >= CURRENT_YEAR || year < 1900) {
+        showToast(`${CURRENT_YEAR - 1}년 이하의 올바른 연도를 입력해주세요.`);
+        return;
+      }
+      if (!content && !pastDrawingData) {
+        showToast('일기 내용이나 그림 메모를 입력해주세요.');
+        return;
+      }
+
+      const existingIdx = state.entries.findIndex(e => e.year === year && e.month_day === md);
+      if (existingIdx > -1) {
+        state.entries[existingIdx].content = content;
+        state.entries[existingIdx].mood = mood;
+        state.entries[existingIdx].drawing = pastDrawingData;
+      } else {
+        state.entries.push({
+          id: `entry-${year}-${md}-${Date.now()}`,
+          year,
+          month_day: md,
+          content,
+          mood,
+          image: '',
+          drawing: pastDrawingData
+        });
+      }
+
+      saveToStorage();
+      closePastModal();
+      renderTodayView();
+      showToast(`${year}년 ${state.month}월 ${state.day}일 기록이 저장되었습니다.`);
+    }
+
+    function deletePastEntry() {
+      if (!state.editingPastYear) return;
+      const md = formatMonthDay(state.month, state.day);
+      state.entries = state.entries.filter(e => !(e.year === state.editingPastYear && e.month_day === md));
+      saveToStorage();
+      closePastModal();
+      renderTodayView();
+      showToast(`${state.editingPastYear}년 기록이 삭제되었습니다.`);
+    }
+
+    /* ==========================================================================
+       8. 날짜 이동 모달
+    ========================================================================== */
+    function initDateModalOptions() {
+      const monthSelect = document.getElementById('modal-month-select');
+      monthSelect.innerHTML = Array.from({ length: 12 }, (_, i) => 
+        `<option value="${i + 1}">${i + 1}월</option>`
+      ).join('');
+    }
+
+    function updateModalDays() {
+      const m = parseInt(document.getElementById('modal-month-select').value, 10);
+      const maxDays = getDaysInMonth(m);
+      const daySelect = document.getElementById('modal-day-select');
+      daySelect.innerHTML = Array.from({ length: maxDays }, (_, i) => 
+        `<option value="${i + 1}">${i + 1}일</option>`
+      ).join('');
+    }
+
+    function openDateModal() {
+      document.getElementById('modal-month-select').value = state.month;
+      updateModalDays();
+      document.getElementById('modal-day-select').value = state.day;
+      document.getElementById('date-modal').classList.remove('hidden');
+    }
+
+    function closeDateModal() {
+      document.getElementById('date-modal').classList.add('hidden');
+    }
+
+    function applyModalDate() {
+      state.month = parseInt(document.getElementById('modal-month-select').value, 10);
+      state.day = parseInt(document.getElementById('modal-day-select').value, 10);
+      closeDateModal();
+      renderTodayView();
+    }
+
+    /* ==========================================================================
+       9. 탭 전환, 모아보기(검색), 데이터 백업
+    ========================================================================== */
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      ['calendar', 'today', 'archive', 'backup'].forEach(t => {
+        const viewEl = document.getElementById(`view-${t}`);
+        const btnEl = document.getElementById(`tab-${t}`);
+        if (viewEl) {
+          if (t === tabName) viewEl.classList.remove('hidden');
+          else viewEl.classList.add('hidden');
+        }
+        if (btnEl) {
+          if (t === tabName) {
+            btnEl.classList.add('bg-[#111111]', 'text-white');
+            btnEl.classList.remove('text-[#666666]');
+          } else {
+            btnEl.classList.remove('bg-[#111111]', 'text-white');
+            btnEl.classList.add('text-[#666666]');
+          }
+        }
+      });
+
+      syncYearLabels();
+
+      if (tabName === 'calendar') {
+        renderAnnualCalendar();
+      } else if (tabName === 'archive') {
+        populateArchiveYears();
+        renderArchive();
+      } else if (tabName === 'backup') {
+        renderBackupStats();
+      } else {
+        renderTodayView();
+      }
+    }
+
+    function populateArchiveYears() {
+      const years = [...new Set(state.entries.map(e => e.year))].sort((a, b) => b - a);
+      const select = document.getElementById('archive-year-filter');
+      select.innerHTML = `<option value="ALL">모든 연도 (${years.length}개년)</option>` + 
+        years.map(y => `<option value="${y}">${y}년</option>`).join('');
+    }
+
+    function renderArchive() {
+      const keyword = document.getElementById('archive-search-input').value.trim().toLowerCase();
+      const yearFilter = document.getElementById('archive-year-filter').value;
+      const moodFilter = document.getElementById('archive-mood-filter').value;
+
+      const filtered = state.entries
+        .filter(item => {
+          const matchKeyword = !keyword || (item.content && item.content.toLowerCase().includes(keyword));
+          const matchYear = yearFilter === 'ALL' || item.year === parseInt(yearFilter, 10);
+          const matchMood = moodFilter === 'ALL' || item.mood === moodFilter;
+          return matchKeyword && matchYear && matchMood;
+        })
+        .sort((a, b) => {
+          if (b.year !== a.year) return b.year - a.year;
+          return b.month_day.localeCompare(a.month_day);
+        });
+
+      document.getElementById('archive-count-badge').textContent = `총 ${filtered.length}개의 기록`;
+
+      const listEl = document.getElementById('archive-list');
+      if (filtered.length === 0) {
+        listEl.innerHTML = `
+          <div class="bg-paper-card rounded-2xl border border-paper-border p-10 text-center text-sm text-ink-muted">
+            조건에 맞는 기록이 없습니다.
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(item => {
+        const [m, d] = item.month_day.split('-').map(Number);
+        const moodObj = MOODS.find(mo => mo.id === item.mood) || MOODS[3];
+        const hasDrawingBadge = item.drawing ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-paper-subtle text-ink-secondary">그림 메모</span>` : '';
+        return `
+          <div onclick="jumpToSpecificDate(${m}, ${d})" class="cursor-pointer bg-paper-card rounded-2xl border border-paper-border p-5 shadow-paper hover:shadow-paper-hover hover:border-ink-muted/50 transition-all">
+            <div class="flex items-center justify-between mb-2">
+              <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full border border-black/10 shrink-0" style="background-color: ${moodObj.hex};" title="${moodObj.name} — ${moodObj.desc}"></span>
+                <span class="font-serif-kr font-semibold text-sm text-ink-primary">${item.year}년 ${m}월 ${d}일</span>
+                ${hasDrawingBadge}
+              </div>
+              <span class="text-xs text-accent-terracotta">이 날의 겹 보기 →</span>
+            </div>
+            <p class="text-sm text-ink-secondary line-clamp-2 leading-relaxed">${escapeHtml(item.content || '(그림으로 남긴 기록)')}</p>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function jumpToSpecificDate(m, d) {
+      state.month = m;
+      state.day = d;
+      switchTab('today');
+    }
+
+    function renderBackupStats() {
+      const total = state.entries.length;
+      const years = [...new Set(state.entries.map(e => e.year))];
+      document.getElementById('stat-total-entries').textContent = total;
+      document.getElementById('stat-total-years').textContent = years.length;
+      document.getElementById('stat-oldest-year').textContent = years.length ? Math.min(...years) : '-';
+    }
+
+    function exportData() {
+      const dataStr = JSON.stringify(state.entries, null, 2);
+      const blob = new Blob([dataStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ongi_diary_backup_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('백업 파일이 다운로드되었습니다.');
+    }
+
+    function importData(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (Array.isArray(parsed)) {
+            state.entries = parsed;
+            saveToStorage();
+            renderBackupStats();
+            showToast(`총 ${parsed.length}개의 기록을 성공적으로 복원했습니다.`);
+          } else {
+            showToast('올바른 일기 백업 파일 형식이 아닙니다.');
+          }
+        } catch (err) {
+          showToast('파일을 읽는 중 오류가 발생했습니다.');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function resetToSampleData() {
+      state.entries = getInitialSampleEntries();
+      saveToStorage();
+      renderBackupStats();
+      showToast('기록이 모두 비워졌습니다.');
+    }
+
+    /* ==========================================================================
+       10. 공통 유틸리티 (XSS 방지 & 토스트 알림)
+    ========================================================================== */
+    function escapeHtml(str) {
+      if (!str) return '';
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const box = document.getElementById('toast-box');
+      const text = document.getElementById('toast-message');
+      text.textContent = msg;
+      box.classList.remove('opacity-0', 'translate-y-2');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        box.classList.add('opacity-0', 'translate-y-2');
+      }, 2600);
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      state.entries = loadEntriesFromStorage();
+      initMoodSelector();
+      populateMoodSelectDropdowns();
+      initPenPalette();
+      initDrawingCanvas('main');
+      initDrawingCanvas('past');
+      initDateModalOptions();
+      syncYearLabels();
+      renderAnnualCalendar();
+      initSupabaseClient();
+    });
+  </script>
+</body>
+</html>
